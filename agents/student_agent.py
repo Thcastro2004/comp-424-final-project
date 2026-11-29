@@ -1,11 +1,19 @@
 """Student agent: edit ONLY this file.
 
+The trainable version of the agent. training/export.py turns it into agents/student_agent.py by
+replacing the MODEL block below with trained values. With the default MODEL block and the three
+search ideas of STYLE turned off (repetition, extensions, traps; contempt 0 is raised to the floor
+CONTEMPT_FLOOR) it evaluates exactly like training/versions/v1.py. training/versions/
+core3-before-draws.py is this file before those three ideas.
+
 The bot searches ahead with alpha-beta and scores the positions it stops at. The file has five parts:
 
   Lines         lookup tables for the winning lines
   Board         the position, the moves, and who can win right now
-  Evaluator     how good a position is
-  Searcher      alpha-beta with iterative deepening
+  Evaluator     how good a position is: 16 weighted features + an optional learned table per line
+                + an optional small neural network (Network)
+  Searcher      alpha-beta with iterative deepening, repeated positions scored as draws, one more
+                ply when a line must be stopped, and a last look for trap moves
   StudentAgent  the entry point called by the game
 
 A position ("state") is six 16-bit numbers (S1, M1, L1, S2, M2, L2): one per player and size, with
@@ -17,15 +25,45 @@ from store import register_agent
 from helpers import Move, get_valid_moves, LINES
 from constants import *
 import numpy as np
+import base64
+import random
 import time
 
-# How much each idea is worth. Every term is (ours - theirs).
+# --- MODEL START (training/export.py replaces everything down to MODEL END)
+# Trained agent nn-spsa-0072 (nn-spsa): spsa-031500 + a network (32 hidden) fitted on 544572 positions; 15039 nodes (0.75x speed)
 WEIGHTS = {
-    "visible": 2.0,          # each piece of ours that is on top
-    "line_2": 1.0,           # a line two pieces short of winning and nothing in the way
-    "threat_open": 10.0,     # one piece short of winning, last square empty
-    "threat_cover": 5.0,     # one piece short, last square held by a piece we can cover
+    'visible': 4.501,
+    'line_1': -0.269,
+    'line_2': 1.0,
+    'threat_open': 2.7779,
+    'threat_cover': 4.1495,
+    'multi_threat': 1.4492,
+    'large_top': 1.1834,
+    'control': 0.1207,
+    'large_control': 1.291,
+    'gobbled': -0.3357,
+    'self_covered': 0.1262,
+    'hand_S': 3.0831,
+    'hand_M': 4.2036,
+    'hand_L': -0.4797,
+    'pinned': -1.7647,
+    'tempo': 1.3096,
 }
+STYLE = {'contempt': -2.747, 'max_depth': 40, 'error_rate': 0.0, 'error_margin': 15.0, 'seed': 0, 'repetition': True, 'extensions': True, 'traps': True}
+PATTERNS = ''
+NET = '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'
+# --- MODEL END
+
+FEATURES = ("visible", "line_1", "line_2", "threat_open", "threat_cover", "multi_threat", "large_top",
+            "control", "large_control", "gobbled", "self_covered", "hand_S", "hand_M", "hand_L", "pinned",
+            "tempo")
+SIDE_FEATURES = 15                   # every feature but tempo (the last) is computed for both players
+PATTERN_KINDS = 3                    # edge rows/columns, inner rows/columns, diagonals
+PATTERN_SIZE = 4096                  # 4 cells x 3 bits: 0 empty, 1-3 our S/M/L, 5-7 their S/M/L
+# Network inputs, seen from the player to move: 6 x 16 piece bits (our S, M, L, their S, M, L, covered
+# or not), pieces in hand one-hot (6 x 0..3), the obstacle cell one-hot (16).
+NET_PIECES, NET_HAND, NET_OBSTACLE = 0, 96, 120
+NET_INPUTS = 136
 
 ALL_CELLS = (1 << (BOARD_SIZE * BOARD_SIZE)) - 1
 WIN_SCORE = 1_000_000.0
@@ -33,8 +71,17 @@ WIN_BOUND = 900_000.0        # beyond this, a score is a proven win or loss
 INFINITY = 10_000_000.0
 EXACT, LOWER, UPPER = 0, 1, 2
 MAX_TABLE = 400_000          # positions remembered, to stay far below 500 MB
+EVAL_CACHE = 200_000         # evaluations remembered per player (about 40% of leaves repeat)
 SAFETY_MARGIN = 0.3          # seconds of the time limit we do not use
 MAX_DEPTH = 40
+LMR_DEPTH = 3                # late move reductions from this depth on
+LMR_AFTER = 4                # for the moves after the first 4
+CONTEMPT_FLOOR = 1.0         # a repeated position must never look better than playing on
+TRAP_SHARE = 0.2             # share of each move's time kept for looking for traps
+TRAP_CANDIDATES = 6          # moves (the best included) checked for traps, from a 2-ply ranking
+TRAP_MARGIN = 1.5            # how much worse than the best a trap move may score
+TRAP_DEPTH = 2               # a reply "loses quickly" if we then win by force within this many plies
+TRAP_GAIN = 0.1              # a trap move must make this much more of the replies lose than the best
 
 
 class OutOfTime(Exception):
@@ -70,10 +117,31 @@ class Lines:
             for k in range(WIN_LENGTH + 1):
                 exactly[k] |= (count == k).astype(np.int64) << i
         self.touch = touch.tolist()                            # lines with at least one of the cells
+        self.one_piece = exactly[1].tolist()                   # exactly one of the cells
         self.two_short = exactly[WIN_LENGTH - 2].tolist()      # two cells missing
         self.one_short = exactly[WIN_LENGTH - 1].tolist()      # one cell missing
         self.full = exactly[WIN_LENGTH].tolist()               # complete lines
+        self.slots = self.pattern_slots()
         self._groups = {}
+
+    @staticmethod
+    def pattern_slots():
+        """Return, for each line, where its pattern is read: (code, shift, kind). code 0 reads rows,
+        1 columns, 2 diagonals (see Spread). Only for 4 in a row on 4 x 4; otherwise empty."""
+        if BOARD_SIZE != 4 or WIN_LENGTH != 4:
+            return []
+        slots = []
+        for line in LINES[4]:
+            rows, cols = {r for r, _ in line}, {c for _, c in line}
+            if len(rows) == 1:
+                r = line[0][0]
+                slots.append((0, 12 * r, 0 if r in (0, 3) else 1))
+            elif len(cols) == 1:
+                c = line[0][1]
+                slots.append((1, 12 * c, 0 if c in (0, 3) else 1))
+            else:
+                slots.append((2, 0 if line[0] == (0, 0) else 12, 2))
+        return slots
 
     def in_set(self, line_set):
         """Return the cells of each line in the set."""
@@ -94,6 +162,31 @@ def get_lines():
     return _LINES[0]
 
 
+_SPREAD = []
+
+
+def get_spread():
+    """Return three tables that spread a 16-bit group of cells into 3-bit fields, one field per
+    cell, so that one sum gives the contents of every cell at once:
+      rows:      cell (r, c) -> field 4r + c   (row r is bits 12r .. 12r + 11)
+      columns:   cell (r, c) -> field 4c + r   (column c is bits 12c .. 12c + 11)
+      diagonals: (i, i) -> field i, (i, 3 - i) -> field 4 + i, other cells dropped."""
+    if not _SPREAD:
+        groups = np.arange(ALL_CELLS + 1, dtype=np.int64)
+        tables = []
+        for field in (lambda r, c: 4 * r + c, lambda r, c: 4 * c + r,
+                      lambda r, c: r if r == c else 4 + r if c == 3 - r else None):
+            out = np.zeros_like(groups)
+            for r in range(4):
+                for c in range(4):
+                    f = field(r, c)
+                    if f is not None:
+                        out |= (groups >> (4 * r + c) & 1) << (3 * f)
+            tables.append(out.tolist())
+        _SPREAD.extend(tables)
+    return _SPREAD
+
+
 # ------------------------------------------------------------------------------- board
 
 class Board:
@@ -104,22 +197,39 @@ class Board:
         self.obstacle = 0
         self.live = self.lines.every          # lines that do not go through the obstacle
         self.totals = (0, 0, 0)               # pieces each player has, on the board or in hand
+        self.control = ()                     # (k, cells that lie on exactly k open lines)
+        self.pattern_lines = ()               # (code, shift, kind) of each open line
 
     def load(self, board, reserves):
         """Return the state for the game's own arrays."""
-        state, self.obstacle = [0] * 6, 0
+        state, obstacle = [0] * 6, 0
         for r, row in enumerate(board.tolist()):
             for c, stack in enumerate(row):
                 cell = 1 << (r * BOARD_SIZE + c)
                 if stack[0] == OBSTACLE:
-                    self.obstacle = cell
+                    obstacle = cell
                     continue
                 for size, owner in enumerate(stack):
                     if owner != EMPTY:
                         state[3 * (owner - 1) + size] |= cell
-        self.live = self.lines.every & ~self.lines.touch[self.obstacle]
+        if obstacle != self.obstacle or not self.control:
+            self.set_obstacle(obstacle)
         self.totals = tuple(int(reserves[1][s]) + state[s].bit_count() for s in range(NUM_SIZES))
         return tuple(state)
+
+    def set_obstacle(self, obstacle):
+        """Compute what depends on the obstacle: the open lines and the value of each square."""
+        lines = self.lines
+        self.obstacle = obstacle
+        self.live = lines.every & ~lines.touch[obstacle]
+        open_lines = lines.in_set(self.live)
+        by_count = {}
+        for i in range(BOARD_SIZE * BOARD_SIZE):
+            k = sum(1 for line in open_lines if line >> i & 1)
+            if k:
+                by_count[k] = by_count.get(k, 0) | (1 << i)
+        self.control = tuple(sorted(by_count.items()))
+        self.pattern_lines = tuple(slot for i, slot in enumerate(lines.slots) if self.live >> i & 1)
 
     @staticmethod
     def view(state):
@@ -220,25 +330,206 @@ class Board:
 # ------------------------------------------------------------------------------- evaluation
 
 class Evaluator:
-    """Scores a position. Every term counts visible pieces only."""
+    """Scores a position: the weighted features (ours - theirs) plus, if a table is loaded, the
+    learned value of the pattern of every open line. Every term counts visible pieces only."""
 
     def __init__(self, board, weights):
-        self.board, self.lines, self.weights = board, board.lines, weights
+        self.board, self.lines = board, board.lines
+        self.patterns = None
+        self.net = None
+        self.weights = weights
+
+    @property
+    def weights(self):
+        """The weights as a dict, feature name -> value."""
+        return dict(zip(FEATURES, self.w))
+
+    @weights.setter
+    def weights(self, values):
+        self.w = [float(values.get(name, 0.0)) for name in FEATURES]
+        self.side_w = self.w[:SIDE_FEATURES]
+        self.tempo = self.w[SIDE_FEATURES]
+        self.active = tuple((i, w) for i, w in enumerate(self.side_w) if w)   # skip the zero weights
+        # Features whose weight is 0 cost nothing to skip; v1's four are always computed.
+        self.need_extra = any(self.side_w[i] for i in range(5, SIDE_FEATURES)) or self.w[1] != 0.0
+        self.cache = ({}, {})                  # remembered evaluations, one table per player to move
+
+    def set_patterns(self, table):
+        """Load a pattern table: an array of PATTERN_KINDS x PATTERN_SIZE values, or None."""
+        if table is None or not self.board.lines.slots:
+            self.patterns = None
+            return
+        get_spread()
+        self.patterns = [list(map(float, row)) for row in np.asarray(table, dtype=np.float64)]
+        self.cache = ({}, {})
+
+    def set_net(self, params):
+        """Load a network (W1, b1, w2, b2) or None. See Network."""
+        self.net = Network(*params) if params is not None else None
+        self.cache = ({}, {})
 
     def evaluate(self, state, p, view):
-        """Return how good the position is for p."""
-        return self.score_side(state, p, view) - self.score_side(state, 1 - p, view)
-
-    def score_side(self, state, p, view):
-        """Return the score of player p alone."""
-        w, lines = self.weights, self.lines
-        top, opp_top = view[p][1], view[1 - p][1]
-        unblocked = self.board.live & ~lines.touch[opp_top]
-        score = (w["visible"] * top.bit_count()
-                 + w["line_2"] * (lines.two_short[top] & unblocked).bit_count())
-        for target in self.board.threats(state, p, view):
-            score += w["threat_cover"] if target & opp_top else w["threat_open"]
+        """Return how good the position is for p, to move. The search only evaluates positions
+        where p cannot win at once, so p's own threats are not looked for (there are none).
+        A position seen before is not evaluated again: within one game the score of a state
+        never changes."""
+        cache = self.cache[p]
+        score = cache.get(state)
+        if score is None:
+            score = self.score(state, p, view)
+            if len(cache) >= EVAL_CACHE:
+                cache.clear()
+            cache[state] = score
         return score
+
+    def score(self, state, p, view):
+        """Return the evaluation without the cache: the same sum as features() . weights, written
+        out as differences in one pass because this is where the search spends most of its time."""
+        board, lines = self.board, self.lines
+        visible, top, gobbled, own_covered = view[p]
+        opp_visible, opp_top, opp_gobbled, opp_own_covered = view[1 - p]
+        live, touch, two_short = board.live, lines.touch, lines.two_short
+        mine_open, theirs_open = live & ~touch[opp_top], live & ~touch[top]
+        threats = board.threats(state, 1 - p, view)          # p, to move, has none (see above)
+        covered = 0
+        for target in threats:
+            if target & top:
+                covered += 1
+        w = self.side_w
+        score = (self.tempo + w[0] * (top.bit_count() - opp_top.bit_count())
+                 + w[2] * ((two_short[top] & mine_open).bit_count() - (two_short[opp_top] & theirs_open).bit_count())
+                 - w[3] * (len(threats) - covered) - w[4] * covered)
+        if self.need_extra:
+            one_piece = lines.one_piece
+            large, opp_large = visible[LARGE], opp_visible[LARGE]
+            control = large_control = 0
+            for k, cells in board.control:
+                control += k * ((top & cells).bit_count() - (opp_top & cells).bit_count())
+                large_control += k * ((large & cells).bit_count() - (opp_large & cells).bit_count())
+            mine, theirs = 3 * p, 3 - 3 * p                   # in hand: totals minus what is placed
+            score += (w[1] * ((one_piece[top] & mine_open).bit_count() - (one_piece[opp_top] & theirs_open).bit_count())
+                      - w[5] * (len(threats) >= 2)
+                      + w[6] * (large.bit_count() - opp_large.bit_count())
+                      + w[7] * control + w[8] * large_control
+                      + w[9] * (gobbled.bit_count() - opp_gobbled.bit_count())
+                      + w[10] * (own_covered.bit_count() - opp_own_covered.bit_count())
+                      + w[11] * (state[theirs].bit_count() - state[mine].bit_count())
+                      + w[12] * (state[theirs + 1].bit_count() - state[mine + 1].bit_count())
+                      + w[13] * (state[theirs + 2].bit_count() - state[mine + 2].bit_count())
+                      + w[14] * (len(board.pins(gobbled, opp_top)) - len(board.pins(opp_gobbled, top))))
+        if self.patterns is not None:
+            score += self.pattern_score(view, p)
+        if self.net is not None:
+            score += self.net.score(state, p, board)
+        return score
+
+    def side(self, state, p, view, to_move=False):
+        """Return the features of player p alone, in FEATURES order (without tempo). to_move:
+        p is to move and has already been found unable to win at once, so p has no threats."""
+        lines, board = self.lines, self.board
+        visible, top, covers_opp, covers_own = view[p]
+        opp_top = view[1 - p][1]
+        unblocked = board.live & ~lines.touch[opp_top]
+        threats = () if to_move else board.threats(state, p, view)
+        covered = sum(1 for target in threats if target & opp_top)
+        found = [top.bit_count(), 0, (lines.two_short[top] & unblocked).bit_count(),
+                 len(threats) - covered, covered]
+        if not self.need_extra:
+            return found
+        large = visible[LARGE]
+        control = large_control = 0
+        for k, cells in board.control:
+            control += k * (top & cells).bit_count()
+            large_control += k * (large & cells).bit_count()
+        hand = board.hand(state, p)
+        found[1] = (lines.one_piece[top] & unblocked).bit_count()
+        found += [1 if len(threats) >= 2 else 0, large.bit_count(), control, large_control,
+                  covers_opp.bit_count(), covers_own.bit_count(), hand[0], hand[1], hand[2],
+                  len(board.pins(covers_opp, opp_top))]
+        return found
+
+    def codes(self, view, p):
+        """Return the contents of every cell as 3-bit fields, read by rows, columns and diagonals,
+        seen from p: 0 empty, 1-3 p's top S/M/L, 5-7 the opponent's."""
+        (s, m, l), _, _, _ = view[p]
+        (os_, om, ol), _, _, _ = view[1 - p]
+        return [sp[s] + 2 * sp[m] + 3 * sp[l] + 5 * sp[os_] + 6 * sp[om] + 7 * sp[ol] for sp in get_spread()]
+
+    def pattern_score(self, view, p):
+        """Return the sum of the learned values of the patterns of the open lines."""
+        codes, table, total = self.codes(view, p), self.patterns, 0.0
+        for code, shift, kind in self.board.pattern_lines:
+            total += table[kind][(codes[code] >> shift) & 4095]
+        return total
+
+    def features(self, state, p, view):
+        """Return (linear features, pattern indices) of the position for p, to move: the
+        differences (ours - theirs) in FEATURES order, and kind * 4096 + pattern for every open
+        line. Used by the training scripts to learn the weights and the tables."""
+        saved = self.need_extra
+        self.need_extra = True
+        mine, theirs = self.side(state, p, view), self.side(state, 1 - p, view)
+        self.need_extra = saved
+        linear = [a - b for a, b in zip(mine, theirs)] + [1.0]
+        patterns = []
+        if self.board.pattern_lines:
+            codes = self.codes(view, p)
+            patterns = [kind * PATTERN_SIZE + ((codes[code] >> shift) & 4095)
+                        for code, shift, kind in self.board.pattern_lines]
+        return linear, patterns
+
+
+class Network:
+    """A small neural network added to the evaluation: 136 on/off inputs -> H hidden units (ReLU)
+    -> 1 number. The inputs, seen from the player to move: every piece on every cell (covered or
+    not), the pieces in hand and the obstacle. It is trained to correct what the weights and the
+    pattern table get wrong (training/jobs.py, network).
+
+    Multiplying 136 inputs by the first layer at every position would be slow in Python, so the
+    first layer is regrouped once: the position is 12 bytes (6 kinds of piece x 2 halves of the
+    board), and for every byte value the sum of the rows of its set bits is stored. A position then
+    costs 19 row lookups and one sum (the bias is one more row)."""
+
+    BIAS = 3112
+
+    def __init__(self, W1, b1, w2, b2):
+        W1 = np.asarray(W1, dtype=np.float64)
+        byte_bits = ((np.arange(256)[:, None] >> np.arange(8)) & 1).astype(np.float64)    # 256 x 8
+        rows = [byte_bits @ W1[NET_PIECES + 16 * kind + 8 * half:NET_PIECES + 16 * kind + 8 * half + 8]
+                for kind in range(6) for half in range(2)]                                 # 12 x (256 x H)
+        rows += [W1[NET_HAND:NET_HAND + 24], W1[NET_OBSTACLE:NET_OBSTACLE + 16],
+                 np.asarray(b1, dtype=np.float64)[None, :]]
+        self.table = np.vstack(rows)                                                      # 3113 x H
+        self.w2, self.b2 = np.asarray(w2, dtype=np.float64), float(b2)
+        self.take, self.add, self.relu = self.table.take, np.add.reduce, np.maximum      # fewer lookups per call
+
+    def score(self, state, p, board):
+        """Return the network's correction for the position, seen from p (to move)."""
+        o, t = 3 * p, 3 - 3 * p
+        a, b, c, d, e, f = state[o], state[o + 1], state[o + 2], state[t], state[t + 1], state[t + 2]
+        s, m, l = board.totals
+        rows = [a & 255, 256 + (a >> 8), 512 + (b & 255), 768 + (b >> 8), 1024 + (c & 255), 1280 + (c >> 8),
+                1536 + (d & 255), 1792 + (d >> 8), 2048 + (e & 255), 2304 + (e >> 8), 2560 + (f & 255),
+                2816 + (f >> 8), 3072 + s - a.bit_count(), 3076 + m - b.bit_count(), 3080 + l - c.bit_count(),
+                3084 + s - d.bit_count(), 3088 + m - e.bit_count(), 3092 + l - f.bit_count(), self.BIAS]
+        if board.obstacle:
+            rows.append(3096 + board.obstacle.bit_length() - 1)
+        hidden = self.add(self.take(rows, 0))
+        self.relu(hidden, 0.0, hidden)
+        return float(hidden.dot(self.w2)) + self.b2
+
+
+def net_inputs(state, p, board):
+    """Return the indices of the network inputs that are on, for p to move (the training scripts
+    use it; the agent itself reads the same inputs through Network.score)."""
+    o, t = 3 * p, 3 - 3 * p
+    on = [NET_PIECES + 16 * kind + i for kind, group in enumerate(state[o:o + 3] + state[t:t + 3])
+          for i in range(16) if group >> i & 1]
+    hands = board.hand(state, p) + board.hand(state, 1 - p)
+    on += [NET_HAND + 4 * kind + count for kind, count in enumerate(hands)]
+    if board.obstacle:
+        on.append(NET_OBSTACLE + board.obstacle.bit_length() - 1)
+    return on
 
 
 # ------------------------------------------------------------------------------- search
@@ -254,6 +545,11 @@ class Searcher:
         self.table = ({}, {})                  # positions already searched, one per player to move
         self.history = {}                      # how often each move caused a cutoff
         self.nodes, self.depth_reached, self.best_score, self.best_move = 0, 0, 0.0, None
+        self.contempt, self.root = CONTEMPT_FLOOR, 0
+        self.repetition, self.extensions, self.traps = True, True, True
+        self.seen = set()                      # (state, player to move) of every position of the game
+        self.path = set()                      # the same, for the positions on the current search line
+        self.ext_limit = 0                     # no extension at or beyond this distance from the root
 
     def start_turn(self, game_ply, deadline):
         """Prepare for a new turn. game_ply: how many turns the game has had so far."""
@@ -269,29 +565,97 @@ class Searcher:
         self.table[0].clear()
         self.table[1].clear()
 
+    def draw(self, p):
+        """Return the score of a draw for p: below 0 for us when we play for a win (contempt > 0)."""
+        return -self.contempt if p == self.root else self.contempt
+
+    def saw(self, state, p):
+        """Note that the game reached this position with p to move."""
+        self.seen.add((state, p))
+
     def choose(self, state, p, max_depth=MAX_DEPTH):
         """Return the best move found, searching depth 1, 2, 3, ... until time is up. None if every
         move loses at once."""
+        self.root = p
         moves = self.board.moves(state, p, self.board.view(state))
         if not moves:
             return None
         win = self.winning_move(state, p, moves)
         if win:
+            self.best_score = WIN_SCORE
             return win
         self.best_move = moves[0]
         plies_left = MAX_PLIES - self.game_ply
+        deadline = self.deadline
+        if self.traps:                                         # keep a share of the time for traps
+            now = time.perf_counter()
+            self.deadline = now + (deadline - now) * (1 - TRAP_SHARE)
         try:
             for depth in range(1, min(max_depth, plies_left) + 1):
                 if depth == plies_left:
                     self.near_cap = True
                     self.forget()
+                self.path.clear()
+                self.ext_limit = 2 * depth
                 self.best_score = self.search(state, p, depth, -INFINITY, INFINITY, 0)
                 self.depth_reached = depth
                 if abs(self.best_score) > WIN_BOUND:
                     break                                      # proven win or loss
         except OutOfTime:
             pass                                               # best_move is still valid
+        self.deadline = deadline
+        if self.traps and abs(self.best_score) < WIN_BOUND and self.depth_reached >= 3:
+            self.best_move = self.trappiest(state, p, self.best_move)
         return self.best_move
+
+    def ranked(self, state, p, depth=2):
+        """Return [(score, move)] for every move, best first, from a shallow search."""
+        self.path.clear()
+        scored = []
+        for move in self.board.moves(state, p, self.board.view(state)):
+            child = self.board.play(state, p, move)
+            scored.append((-self.search(child, 1 - p, depth - 1, -INFINITY, INFINITY, 1), move))
+        scored.sort(key=lambda item: -item[0])
+        return scored
+
+    def trappiest(self, state, p, best):
+        """Return `best`, or a move almost as good after which clearly more of the opponent's replies
+        lose quickly.
+
+        Minimax assumes the opponent always finds the best reply, so it never prefers a move that
+        sets a trap. Weaker players do fall into a loss they cannot see: a reply "loses quickly"
+        when we then have a forced win within TRAP_DEPTH plies (with 2: a move that leaves two
+        winning threats at once). A move other than `best` must first pass the full-depth search
+        with a score above best - TRAP_MARGIN, so against perfect play we give up at most that.
+        Uses the time the main search left (TRAP_SHARE); stops with what it has when time is up."""
+        self.path.clear()
+        self.ext_limit = TRAP_DEPTH + 4
+        board, threshold = self.board, self.best_score - TRAP_MARGIN
+        depth = max(1, self.depth_reached - 1)
+        found = []                                             # (share of replies that lose, move)
+        try:
+            others = [move for _, move in self.ranked(state, p, 2) if move != best]
+            for move in [best] + others[:TRAP_CANDIDATES - 1]:
+                child = board.play(state, p, move)
+                if move != best:                               # is it nearly as good as the best?
+                    score = -self.search(child, 1 - p, depth, -threshold - 0.001, -threshold, 1)
+                    if score <= threshold:
+                        continue
+                replies = board.moves(child, 1 - p, board.view(child))
+                if not replies:
+                    continue
+                losing = 0
+                for reply in replies:
+                    after = board.play(child, 1 - p, reply)
+                    if self.search(after, p, TRAP_DEPTH, WIN_BOUND, WIN_BOUND + 1, 2) > WIN_BOUND:
+                        losing += 1
+                found.append((losing / len(replies), move))
+        except OutOfTime:
+            pass
+        if not found or found[0][1] != best:
+            return best                                        # not even the best was measured
+        share, move = max(found, key=lambda item: item[0])     # ties keep the earlier (better) move
+        return move if share >= found[0][0] + TRAP_GAIN else best
 
     def winning_move(self, state, p, moves):
         """Return a move that wins at once, or None."""
@@ -308,10 +672,19 @@ class Searcher:
         if time.perf_counter() >= self.deadline:
             raise OutOfTime
         if self.game_ply + ply >= MAX_PLIES:
-            return 0.0                                         # draw
+            return self.draw(p)
         view = self.board.view(state)
         if self.board.threats(state, p, view):
             return WIN_SCORE - ply - 1                         # p wins now; sooner scores higher
+        key = (state, p)
+        if ply and self.repetition and (key in self.seen or key in self.path):
+            return self.draw(p)                                # going round in circles gains nothing
+        # Threat extension: if the opponent could complete a line next turn, every move here is a
+        # forced reply, so look one ply further (also at the horizon) instead of stopping mid-fight.
+        forced = (self.extensions and ply < self.ext_limit
+                  and bool(self.board.threats(state, 1 - p, view)))
+        if forced:
+            depth += 1
         if depth <= 0:
             return self.evaluator.evaluate(state, p, view)
 
@@ -324,8 +697,18 @@ class Searcher:
         self.sort_moves(moves, self.best_move if ply == 0 else first_move, view[1 - p][1])
 
         best, best_move, start_alpha = -INFINITY, None, alpha
-        for move in moves:
+        opp_top = view[1 - p][1]
+        self.path.add(key)
+        for index, move in enumerate(moves):
             child = self.board.play(state, p, move)
+            # Late move reduction: a quiet move far down the order is first searched one ply less
+            # deep; only if it then looks better than what we have is it searched fully.
+            reduce = ply and not forced and depth >= LMR_DEPTH and index >= LMR_AFTER and not move[1] & opp_top
+            if reduce:
+                score = -self.search(child, 1 - p, depth - 2, -alpha - 0.001, -alpha, ply + 1)
+                if score <= alpha:
+                    best = max(best, score)                    # still an upper bound for this node
+                    continue
             score = self.search_child(child, p, depth, alpha, beta, ply, best_move is None)
             if score > best:
                 best, best_move = score, move
@@ -336,6 +719,7 @@ class Searcher:
                     if alpha >= beta:
                         self.history[move] = self.history.get(move, 0) + depth * depth
                         break
+        self.path.discard(key)
         self.remember(state, p, depth, start_alpha, beta, ply, best, best_move)
         return best
 
@@ -353,19 +737,16 @@ class Searcher:
         if ALLOW_MOVES:
             return -(WIN_SCORE - ply - 1)
         if not self.board.moves(state, 1 - p, view):
-            return 0.0                                         # nobody can place: draw
+            return self.draw(p)                                # nobody can place: draw
         return -self.search(state, 1 - p, depth - 1, -beta, -alpha, ply + 1)
 
     def sort_moves(self, moves, first_move, opp_top):
         """Put the most promising moves first: the remembered one, then captures and past cutoffs."""
         history = self.history.get
-
-        def promise(move):
-            if move == first_move:
-                return INFINITY
-            return history(move, 0) + (1500 if move[1] & opp_top else 0)
-
-        moves.sort(key=promise, reverse=True)
+        moves.sort(key=lambda move: history(move, 0) + (1500 if move[1] & opp_top else 0), reverse=True)
+        if first_move is not None and first_move in moves and moves[0] != first_move:
+            moves.remove(first_move)
+            moves.insert(0, first_move)
 
     # -- the table of positions already searched
 
@@ -399,6 +780,30 @@ class Searcher:
 
 # ------------------------------------------------------------------------------- the agent
 
+def decode_patterns(text):
+    """Return the pattern table stored in PATTERNS as an array, or None if there is none."""
+    if not text:
+        return None
+    values = np.frombuffer(base64.b64decode(text), dtype=np.float16).astype(np.float64)
+    return values.reshape(PATTERN_KINDS, PATTERN_SIZE)
+
+
+def decode_net(text):
+    """Return the network stored in NET as (W1, b1, w2, b2), or None if there is none."""
+    if not text:
+        return None
+    v = np.frombuffer(base64.b64decode(text), dtype=np.float16).astype(np.float64)
+    hidden = (len(v) - 1) // (NET_INPUTS + 2)
+    n = NET_INPUTS * hidden
+    return v[:n].reshape(NET_INPUTS, hidden), v[n:n + hidden], v[n + hidden:n + 2 * hidden], v[-1]
+
+
+def encode_net(W1, b1, w2, b2):
+    """Return the text for NET (the inverse of decode_net)."""
+    flat = np.concatenate([np.ravel(W1), np.ravel(b1), np.ravel(w2), [float(b2)]]).astype(np.float16)
+    return base64.b64encode(flat.tobytes()).decode("ascii")
+
+
 @register_agent("student_agent")          # do not change this string
 class StudentAgent(Agent):
     def __init__(self):
@@ -408,9 +813,23 @@ class StudentAgent(Agent):
         self.name = "StudentAgent"
         self.board = Board()
         self.evaluator = Evaluator(self.board, WEIGHTS)
+        self.evaluator.set_patterns(decode_patterns(PATTERNS))
+        self.evaluator.set_net(decode_net(NET))
         self.searcher = Searcher(self.board, self.evaluator)
         self.margin = SAFETY_MARGIN
         self.turns = 0                     # our turns so far, to know how close the 100-ply cap is
+        self.set_style(STYLE)
+
+    def set_style(self, style):
+        """Set how the agent plays (see STYLE). The training scripts use it to make weaker or more
+        daring opponents; the submitted agent keeps the defaults."""
+        self.style = {**STYLE, **style}
+        self.searcher.contempt = max(float(self.style["contempt"]), CONTEMPT_FLOOR)
+        self.searcher.repetition = bool(self.style["repetition"])
+        self.searcher.extensions = bool(self.style["extensions"])
+        self.searcher.traps = bool(self.style["traps"])
+        self.max_depth = int(self.style["max_depth"])
+        self.rng = random.Random(int(self.style["seed"]))
 
     def step(self, board, reserves, player, opponent):
         """Return the Move you want to play.
@@ -423,11 +842,38 @@ class StudentAgent(Agent):
         game_ply = min(2 * self.turns + player - 1, MAX_PLIES - 1)
         self.turns += 1
         self.searcher.start_turn(game_ply, deadline)
-        move = self.searcher.choose(self.board.load(board, reserves), player - 1)
+        state = self.board.load(board, reserves)
+        self.searcher.saw(state, player - 1)
+        move = self.searcher.choose(state, player - 1, self.max_depth)
         if move is None:                                       # every move loses at once
             return get_valid_moves(board, reserves, player)[0]
+        if self.style["error_rate"] and self.rng.random() < self.style["error_rate"]:
+            move = self.second_choice(state, player - 1, move)
+        self.searcher.saw(self.board.play(state, player - 1, move), 2 - player)
         src, dest, size = move
         return Move(self.cell(src) if src else None, self.cell(dest), size)
+
+    def second_choice(self, state, p, best):
+        """Return a random one of the 2nd to 4th best moves of a shallow search, if it does not lose
+        and is not much worse than the best; otherwise `best`. Makes a deliberately imperfect
+        opponent for training. Never used with the default STYLE."""
+        searcher = self.searcher
+        if abs(searcher.best_score) > WIN_BOUND or searcher.depth_reached == 0:
+            return best                                        # a forced win or loss: no games
+        searcher.nodes = 0
+        now = time.perf_counter()
+        if searcher.deadline - now < 60:                       # a real clock: 0.1 s more at most
+            searcher.deadline = now + 0.1
+        try:
+            ranked = searcher.ranked(state, p)
+        except OutOfTime:
+            return best
+        if not ranked:
+            return best
+        top = ranked[0][0]
+        options = [move for score, move in ranked[1:4]
+                   if score > -WIN_BOUND and score >= top - self.style["error_margin"]]
+        return self.rng.choice(options) if options else best
 
     @staticmethod
     def cell(bit):
