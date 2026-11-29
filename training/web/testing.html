@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Testing arena</title>
+<style>
+:root {
+  color-scheme: light;
+  --surface-0: #f4f3ef; --surface-1: #fcfcfb; --surface-2: #f0efea;
+  --text-primary: #0b0b0b; --text-secondary: #52514e; --muted: #898781;
+  --grid: #e1e0d9; --border: rgba(11,11,11,0.10);
+  --series-1: #2a78d6; --series-2: #eb6834; --series-3: #1baf7a; --series-4: #eda100; --series-5: #8a5cd6; --series-6: #d6487e;
+  --neutral: #898781; --good: #0ca30c; --warning: #fab219; --critical: #d03b3b; --accent: #2a78d6;
+  --win: 27, 175, 122; --loss: 208, 59, 59;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --surface-0: #121211; --surface-1: #1a1a19; --surface-2: #232321;
+    --text-primary: #f0efec; --text-secondary: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --border: rgba(255,255,255,0.10);
+    --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70; --series-4: #c98500; --series-5: #9a6fe3; --series-6: #e05a8d;
+    --accent: #3987e5;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface-0); color: var(--text-primary);
+       font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { display: flex; align-items: center; gap: 16px; padding: 14px 24px; background: var(--surface-1);
+         border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5; }
+header h1 { font-size: 17px; margin: 0; font-weight: 650; }
+header .meta { color: var(--text-secondary); font-size: 13px; }
+header .spacer { flex: 1; }
+header a { color: var(--accent); font-size: 13px; }
+main { max-width: 1320px; margin: 0 auto; padding: 20px 24px 60px; display: grid; gap: 20px; }
+section { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; }
+section h2 { font-size: 15px; margin: 0; font-weight: 650; }
+p.sub { margin: 4px 0 12px; color: var(--text-secondary); font-size: 13px; max-width: 900px; }
+h3 { font-size: 12px; margin: 18px 0 6px; color: var(--text-secondary); font-weight: 650; text-transform: uppercase; letter-spacing: .03em; }
+button { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 6px; cursor: pointer;
+         border: 1px solid var(--border); background: var(--surface-2); color: var(--text-primary); }
+button:hover { border-color: var(--muted); }
+button.primary { background: var(--accent); color: #fff; border-color: transparent; }
+button.danger { color: var(--critical); }
+input, select { font: inherit; font-size: 13px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border);
+                background: var(--surface-1); color: var(--text-primary); }
+input[type=number] { width: 72px; }
+.banner { background: var(--surface-1); border: 1px solid var(--border); border-left: 4px solid var(--warning);
+          border-radius: 8px; padding: 10px 14px; font-size: 13px; }
+.top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.controls { display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--text-secondary);
+            margin: 10px 0; }
+.controls label { display: flex; gap: 5px; align-items: center; }
+.pill { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-secondary); }
+.pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--neutral); }
+.pill.running::before { background: var(--good); }
+.pill.crashed::before { background: var(--critical); }
+.info { font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.progress { height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; margin: 6px 0 2px; max-width: 600px; }
+.progress i { display: block; height: 100%; background: var(--accent); }
+table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+table.wide { width: 100%; }
+th { text-align: left; font-weight: 600; font-size: 12px; color: var(--text-secondary);
+     border-bottom: 1px solid var(--grid); padding: 6px 8px; white-space: nowrap; }
+td { padding: 5px 8px; border-bottom: 1px solid var(--grid); font-size: 13px; white-space: nowrap; }
+.num { text-align: right; }
+tr.bot td { color: var(--text-secondary); }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+.muted { color: var(--muted); }
+.wdl { font-size: 12px; color: var(--muted); }
+.matrix td { text-align: center; font-size: 12px; padding: 4px 5px; min-width: 44px; }
+.matrix th.rot { writing-mode: vertical-rl; transform: rotate(180deg); font-weight: 500; padding: 6px 2px; }
+.matrix td.self { background: var(--surface-2); }
+.roster { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; margin: 6px 0; }
+.roster label { display: flex; gap: 5px; align-items: center; }
+.warn { color: var(--critical); font-weight: 600; }
+.toast { position: fixed; bottom: 18px; right: 18px; background: var(--surface-1); border: 1px solid var(--border);
+         border-radius: 8px; padding: 10px 14px; font-size: 13px; box-shadow: 0 6px 20px rgba(0,0,0,.15);
+         display: none; max-width: 460px; z-index: 10; }
+.scroll { overflow-x: auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Testing arena</h1>
+  <span class="meta" id="meta">loading…</span>
+  <span class="spacer"></span>
+  <a href="/">← Training ground</a>
+</header>
+<main>
+<div class="banner" id="banner" style="display:none"></div>
+
+<section id="sec-test-fast">
+  <div class="top"><h2>Fast round</h2><span class="pill" id="pill-test-fast"></span>
+    <span class="info" id="info-test-fast"></span></div>
+  <p class="sub">A frozen roster: the 3 newest checkpoints of spsa, gradient, nn-spsa and nn-grad, plus v1, sloppy,
+    shallow and greedy. Every pairing plays the same number of games, in rounds: in each round every pairing plays
+    one pair (both seats) from the same start, so all agents face the same positions. Fast-pool node budget
+    (the network agents keep their smaller budget). Use it to shortlist agents for the real-time round.</p>
+  <div class="controls">
+    <label>Games per pairing <input type="number" id="o-test-fast-games" placeholder="100" step="2" min="2"></label>
+    <label>Newest per type <input type="number" id="o-test-fast-latest" placeholder="3" min="1"></label>
+    <label>Workers <input type="number" id="o-test-fast-workers" placeholder="30" min="1"></label>
+    <button class="primary" onclick="start('test-fast', true)">New run</button>
+    <button onclick="start('test-fast', false)" title="continue the selected run, or extend it to the games per pairing above">Resume / extend</button>
+    <button class="danger" onclick="stop('test-fast')">Stop</button>
+    <label>Show run <select id="run-test-fast" onchange="load()"></select></label>
+  </div>
+  <div id="body-test-fast"></div>
+</section>
+
+<section id="sec-test-real">
+  <div class="top"><h2>Real-time round</h2><span class="pill" id="pill-test-real"></span>
+    <span class="info" id="info-test-real"></span></div>
+  <p class="sub">The shortlist on the real 2 s clock, each agent playing on its own clock as in the tournament.
+    The same balanced rounds. Strikes and moves over 1.9 s are counted. Every core you add runs one more game;
+    with more than 16 games at once, two games share a physical core and both run slower (the same for everyone).</p>
+  <h3>Roster (ticked by default: the 4 best trained agents of the newest fast run + the bots)</h3>
+  <div class="roster" id="roster"></div>
+  <div class="controls">
+    <label>Games per pairing <input type="number" id="o-test-real-games" placeholder="20" step="2" min="2"></label>
+    <label>Workers <input type="number" id="o-test-real-workers" placeholder="30" min="1"></label>
+    <button class="primary" onclick="start('test-real', true)">New run with this roster</button>
+    <button onclick="start('test-real', false)">Resume / extend</button>
+    <button class="danger" onclick="stop('test-real')">Stop</button>
+    <label>Show run <select id="run-test-real" onchange="load()"></select></label>
+  </div>
+  <div id="body-test-real"></div>
+</section>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+const METHOD_COLOR = {spsa: 'var(--series-1)', evolution: 'var(--series-2)', gradient: 'var(--series-3)',
+                      oracle: 'var(--series-4)', 'nn-spsa': 'var(--series-5)', 'nn-grad': 'var(--series-6)'};
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt = (x, d = 0) => x == null ? '–' : Number(x).toFixed(d);
+const ago = t => { if (!t) return '–'; const s = Date.now() / 1000 - t;
+  return s < 90 ? `${s.toFixed(0)} s ago` : s < 5400 ? `${(s / 60).toFixed(0)} min ago` : `${(s / 3600).toFixed(1)} h ago`; };
+function toast(text) { const t = $('toast'); t.textContent = text; t.style.display = 'block';
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = 'none', 6000); }
+async function api(path, body) {
+  const r = await fetch(path, body ? {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                      body: JSON.stringify(body)} : {});
+  return r.json();
+}
+let DATA = null, rosterTouched = false;
+
+function options(job) {
+  const o = {};
+  for (const k of ['games', 'latest', 'workers']) { const el = $(`o-${job}-${k}`); if (el && el.value !== '') o[k] = el.value; }
+  return o;
+}
+async function start(job, fresh) {
+  const o = options(job);
+  if (fresh) o.new = true;
+  if (job === 'test-real' && fresh) {
+    const ids = [...document.querySelectorAll('#roster input:checked')].map(i => i.value);
+    if (ids.length < 2) return toast('Tick at least 2 agents.');
+    o.roster = ids.join(',');
+  }
+  if (DATA && DATA.training.length && !confirm(`Training jobs are still running (${DATA.training.join(', ')}). ` +
+      'They compete for the cores, and on the real clock that changes the results. Start anyway?')) return;
+  const r = await api('/api/job', {action: 'start', job, options: o});
+  toast((r.messages || [r.error]).join(' · '));
+  setTimeout(load, 1500);
+}
+async function stop(job) {
+  const r = await api('/api/job', {action: 'stop', job});
+  toast((r.messages || [r.error]).join(' · '));
+  setTimeout(load, 1500);
+}
+
+const pct = (w, d, l) => { const n = w + d + l; return n ? (100 * (w + d / 2) / n) : null; };
+function wdlCell(g) {
+  if (!g) return '<td class="num muted">–</td>';
+  const [w, d, l] = g, p = pct(w, d, l);
+  return `<td class="num">${fmt(p, 1)}% <span class="wdl">${w}/${d}/${l}</span></td>`;
+}
+function standings(job, s) {
+  const real = job === 'test-real';
+  const head = `<tr><th>#</th><th>Agent</th><th class="num">Elo</th><th class="num">±95%</th><th class="num">Games</th>
+    <th class="num">vs bots (W/D/L)</th><th class="num">vs trained (W/D/L)</th><th class="num">Total</th>
+    ${real ? '<th class="num">Strikes</th><th class="num">Slowest move</th>' : ''}</tr>`;
+  let rank = 0;
+  const rows = s.rows.map(r => {
+    const tot = [0, 1, 2].map(i => (r.vs_bots?.[i] || 0) + (r.vs_trained?.[i] || 0));
+    const slow = r.slowest || 0;
+    return `<tr class="${r.bot ? 'bot' : ''}"><td class="muted">${r.bot ? '' : ++rank}</td>
+      <td><span class="dot" style="background:${METHOD_COLOR[r.method] || 'var(--neutral)'}"></span>${esc(r.id)}
+        <span class="muted">${r.bot ? 'bot' : esc(r.method)}</span></td>
+      <td class="num"><b>${fmt(r.elo)}</b></td><td class="num muted">${r.se != null ? '±' + fmt(1.96 * r.se) : '–'}</td>
+      <td class="num">${r.games || 0}</td>${wdlCell(r.vs_bots)}${wdlCell(r.vs_trained)}
+      <td class="num">${fmt(pct(...tot), 1)}%</td>
+      ${real ? `<td class="num ${r.strikes ? 'warn' : ''}">${r.strikes || 0}</td>
+               <td class="num ${slow > 1.9 ? 'warn' : ''}">${slow ? slow.toFixed(2) + ' s' : '–'}</td>` : ''}</tr>`;
+  }).join('');
+  return `<div class="scroll"><table class="wide">${head}${rows}</table></div>`;
+}
+function matrix(s) {
+  const ids = s.rows.map(r => r.id);
+  const short = id => id.replace('@2s', '');
+  const head = `<tr><th></th>${ids.map(id => `<th class="rot">${esc(short(id))}</th>`).join('')}</tr>`;
+  const rows = ids.map(a => `<tr><th>${esc(short(a))}</th>${ids.map(b => {
+    if (a === b) return '<td class="self"></td>';
+    const c = s.matrix[a]?.[b];
+    if (!c) return '<td class="muted">·</td>';
+    const p = pct(...c), x = (p - 50) / 50;
+    const bg = x >= 0 ? `rgba(var(--win), ${0.08 + 0.5 * x})` : `rgba(var(--loss), ${0.08 + 0.5 * -x})`;
+    return `<td style="background:${bg}" title="${esc(short(a))} vs ${esc(short(b))}: ${c[0]} W / ${c[1]} D / ${c[2]} L">${p.toFixed(0)}</td>`;
+  }).join('')}</tr>`).join('');
+  return `<h3>Score of the row agent against the column agent (%; hover for W/D/L)</h3>
+    <div class="scroll"><table class="matrix">${head}${rows}</table></div>`;
+}
+function render(job) {
+  const j = DATA.jobs[job], s = DATA[job];
+  const st = j.running ? 'running' : j.status === 'crashed' ? 'crashed' : '';
+  $('pill-' + job).className = 'pill ' + st;
+  $('pill-' + job).textContent = j.running ? 'running' : j.status;
+  $('info-' + job).textContent = j.info ? `${j.info} · heartbeat ${ago(j.heartbeat)}` : '';
+  const sel = $('run-' + job), keep = sel.value;
+  sel.innerHTML = DATA.runs[job].slice().reverse().map(r =>
+    `<option value="${r.run}">run ${r.run}: ${r.n} agents, ${r.games} games/pairing</option>`).join('');
+  if (keep && [...sel.options].some(o => o.value === keep)) sel.value = keep;
+  if (!s) { $('body-' + job).innerHTML = '<p class="muted">No run yet.</p>'; return; }
+  const done = s.games_done, total = s.games_total;
+  const minutes = s.first && s.last && done ? (s.last - s.first) / 60 : 0;
+  const rate = minutes > 1 ? done / minutes * 60 : null;
+  $('body-' + job).innerHTML = `
+    <div class="info">Run ${s.run.run} (${esc(s.run.pool)}), started ${ago(s.run.created)}: <b>${done.toLocaleString()}</b> /
+      ${total.toLocaleString()} games · ${s.rounds_done} / ${s.run.games / 2} rounds complete for every pairing
+      ${rate ? ` · about ${Math.round(rate).toLocaleString()} games/hour` : ''}
+      ${s.run.nodes ? ` · ${s.run.nodes.toLocaleString()} nodes/move (base)` : job === 'test-real' ? ' · 2 s/move' : ''}</div>
+    <div class="progress"><i style="width:${total ? 100 * done / total : 0}%"></i></div>
+    <h3>Standings</h3>${standings(job, s)}
+    <p class="sub">Elo: one fit over this run's games only (v1 = 1000), so every agent's number comes from the same schedule.
+      "vs bots" shows how well it beats weaker players, which is where tournament points come from; "vs trained"
+      shows strength against peers. ±95% is for the overall rating; a single cell of the matrix is much noisier.</p>
+    ${matrix(s)}`;
+}
+function renderRoster() {
+  if (rosterTouched) return;
+  const fast = DATA['test-fast'];
+  const box = $('roster');
+  if (!fast) { box.innerHTML = '<span class="muted">Run the fast round first.</span>'; return; }
+  const chosen = new Set(DATA.real_default);
+  box.innerHTML = fast.rows.map(r => `<label><input type="checkbox" value="${esc(r.id)}" ${chosen.has(r.id) ? 'checked' : ''}
+      onchange="rosterTouched = true"> ${esc(r.id)} <span class="muted">${fmt(r.elo)}</span></label>`).join('');
+}
+async function load() {
+  const q = ['test-fast', 'test-real'].map(j => $('run-' + j).value ? `${j}-run=${$('run-' + j).value}` : '').filter(Boolean).join('&');
+  DATA = await api('/api/testing' + (q ? '?' + q : ''));
+  const b = $('banner');
+  if (DATA.training.length) {
+    b.style.display = 'block';
+    b.innerHTML = `Training jobs are running: <b>${DATA.training.map(esc).join(', ')}</b>. They use the cores the arena needs
+      (and most of the memory). Stop them on the <a href="/">training ground</a> before a real-time run.`;
+  } else b.style.display = 'none';
+  $('meta').textContent = `${DATA.cpus} logical CPUs`;
+  render('test-fast'); render('test-real'); renderRoster();
+}
+load();
+setInterval(load, 10000);
+</script>
+</body>
+</html>
