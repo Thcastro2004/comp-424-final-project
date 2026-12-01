@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CELLS = ["0,0", "0,1", "1,1", "1,0"]
 SIZES = ["S", "M", "L"]
-OPPONENTS = ["greedy_agent", "v1_agent", "sloppy_agent", "shallow_agent", "nn_spsa_agent", "spsa1_agent"]
+OPPONENTS = ["greedy_agent", "v1_agent", "sloppy_agent", "shallow_agent", "nn-spsa-agent", "spsa1-agent"]
 
 
 def play(job):

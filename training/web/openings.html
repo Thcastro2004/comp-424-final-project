@@ -1,0 +1,999 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Opening explorer · Training ground</title>
+<style>
+:root {color-scheme:dark;--bg:#15191e;--panel:#1d232a;--line:#333d47;--text:#edf2f5;--muted:#a4b1be;--mint:#8bdfbc;--amber:#f7ba75;--blue:#79b5f5;font:15px system-ui,sans-serif}
+* {box-sizing:border-box}
+body {margin:0;background:var(--bg);color:var(--text)}
+main {max-width:1310px;margin:auto;padding:28px clamp(16px,4vw,48px)}
+nav {display:flex;gap:16px;font-size:.88rem}
+a {color:var(--mint)}
+h1 {margin:16px 0 22px;font-size:clamp(1.8rem,4vw,2.65rem);letter-spacing:-.04em}
+h2 {margin:0;font-size:1.12rem}
+.controls,.trail,.status,.legend {display:flex;align-items:center;gap:8px 15px;flex-wrap:wrap}
+label {display:grid;gap:5px;color:var(--muted);font-size:.82rem}
+select,button,input {font:inherit;color:var(--text);background:#252c34;border:1px solid var(--line);border-radius:6px;padding:7px 9px}
+input[type=number] {width:97px}
+button:not(:disabled),summary {cursor:pointer}
+button:not(:disabled):hover {border-color:var(--mint)}
+button:disabled {opacity:.45}
+:focus-visible {outline:2px solid var(--mint);outline-offset:2px}
+.trail {margin:16px 0;gap:6px}
+.trail button {font-size:.84rem}
+.trail [aria-current] {border-color:var(--mint)}
+.workbench {display:grid;grid-template-columns:minmax(260px,360px) minmax(0,1fr);gap:24px;align-items:start}
+.card {background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;min-width:0}
+.board {margin:13px auto 10px;display:grid;grid-template-columns:18px repeat(4,minmax(0,1fr));gap:4px}
+.coord {display:grid;place-items:center;color:var(--muted);font-size:.8rem}
+.square {isolation:isolate;aspect-ratio:1;position:relative;border-radius:5px;display:grid;place-items:center;background:#303d4a;border:1px solid transparent;padding:0;min-width:0}
+.square[draggable=true],.reserve-piece[draggable=true] {cursor:grab}
+.square.selected,.reserve-piece.selected {outline:2px solid var(--amber)}
+.square.valid {border-color:var(--mint)}
+.square.valid::after {content:"";position:absolute;bottom:5px;left:5px;width:7px;height:7px;border-radius:50%;background:var(--mint)}
+.square.alt {background:#28333d}
+.square.target {box-shadow:inset 0 0 0 2px #79b5f5a0}
+.square.contest {box-shadow:inset 0 0 0 2px #8bdfbca0}
+.square.blocked {background:#161a20;color:var(--muted);font-size:1.6rem}
+.square.hover {outline:2px solid var(--amber);z-index:1}
+.piece {position:absolute;border:3px solid var(--owner);background:var(--owner);border-radius:100%;aspect-ratio:1;width:var(--size);box-shadow:0 0 0 2px #17232d;pointer-events:none}
+.piece.covered {background:#232a31}
+.square small {position:absolute;right:4px;bottom:2px;color:var(--blue);font-size:.74rem}
+.reserve {margin:9px 0;color:var(--muted);font-size:.86rem}
+.reserve-row,.checkboxes {display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:7px 0}
+.reserve-row span {min-width:55px}
+.reserve-piece {padding:5px 8px}
+.checkboxes label {display:inline-flex;align-items:center;gap:5px}
+.history-selection {display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px 16px}
+fieldset {border:1px solid var(--line);margin:12px 0;min-width:0}
+.actions {display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+.primary {background:#23443a;border-color:#487c67;color:var(--text);font-weight:600}
+.inline-check {display:flex;align-items:center;gap:5px}
+.settings-block {margin-top:12px}
+[hidden] {display:none!important}
+.download {margin-top:12px}
+.download a {margin-right:14px}
+.legend {color:var(--muted);font-size:.8rem;margin-top:12px}
+.legend i {display:inline-block;width:9px;height:9px;margin-right:4px;background:var(--swatch);border-radius:2px}
+.status {color:var(--muted);font-size:.89rem;margin:12px 0 0}
+.progress-card {margin-bottom:20px}
+.progress-header,.progress-label {display:flex;align-items:center;justify-content:space-between;gap:8px 14px;flex-wrap:wrap}
+.run-state {display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:.84rem}
+.run-state::before {content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.run-state[data-state="running"],.run-state[data-state="finished"] {color:var(--mint)}
+.run-state[data-state="crashed"],.run-state[data-state="interrupted"] {color:var(--amber)}
+.track {width:100%;height:9px;display:block;border:0;border-radius:12px;overflow:hidden;background:var(--line);accent-color:var(--mint)}
+.track::-webkit-progress-bar {background:var(--line)}
+.track::-webkit-progress-value {background:var(--mint)}
+.track::-moz-progress-bar {background:var(--mint)}
+.progress-metrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:10px 20px;margin:13px 0}
+.progress-metrics div {display:flex;flex-direction:column;gap:3px}
+.progress-metrics dt,.progress-label,.progress-setup p {color:var(--muted);font-size:.8rem}
+.progress-metrics dd {margin:0;font-size:1.12rem;font-variant-numeric:tabular-nums}
+.progress-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px 20px;margin-top:10px}
+.progress-setup {min-width:0}
+.progress-setup .track {height:5px}
+.progress-setup p {margin:4px 0 0}
+.message {color:var(--amber)}
+details {margin-top:18px}
+details summary {color:var(--mint)}
+details form {margin-top:14px}
+.details-copy {color:var(--muted);font-size:.88rem;margin:8px 0 0}
+.moves-head {display:flex;align-items:end;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.moves-head .controls {gap:8px}
+.scroller {overflow:auto;margin-top:12px;max-height:590px}
+table {border-collapse:collapse;width:100%;font-size:.85rem;text-align:left}
+th,td {padding:9px 7px;border-bottom:1px solid var(--line);vertical-align:middle}
+thead th {background:var(--panel);position:sticky;top:0;color:var(--muted);font-weight:500;white-space:nowrap}
+td:nth-child(2),td:nth-child(3),td:nth-child(4) {font-variant-numeric:tabular-nums;white-space:nowrap}
+td button {white-space:nowrap;font-size:.85rem}
+td input[type=checkbox] {margin:0 6px 0 0;vertical-align:middle;accent-color:var(--mint)}
+td small {display:block;color:var(--muted);margin-top:3px}
+.planned {color:var(--mint)}
+.analysis-panel {background:#202a2a;border:1px solid #3b504d;border-radius:8px;padding:12px;margin-bottom:15px}
+.analysis-header {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.analysis-header label {display:flex;align-items:center;gap:6px}
+.analysis-meta {color:var(--muted);font-size:.8rem;margin:4px 0 8px}
+.analysis-row {display:grid;grid-template-columns:64px auto minmax(0,1fr);align-items:start;gap:7px;padding:5px 0}
+.analysis-row + .analysis-row {border-top:1px solid #35423f}
+.analysis-score {background:#334440;color:var(--text);border-radius:4px;padding:5px 6px;text-align:center;font-size:.84rem;font-variant-numeric:tabular-nums}
+.analysis-row button {padding:4px 7px;font-size:.84rem;white-space:nowrap}
+.analysis-row details {min-width:0;margin:0}
+.analysis-row summary {color:var(--muted);padding:5px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.84rem}
+.analysis-steps {display:flex;flex-wrap:wrap;gap:4px;padding-bottom:4px}
+.analysis-choice {color:var(--mint);font-size:.75rem;margin:1px 0 0}
+.run-details[hidden] {display:none}
+.run-details {margin-top:12px}
+.run-details .progress-grid {margin-top:12px}
+.run-details .progress-setup button {text-align:left;white-space:normal;margin-bottom:5px;font-size:.84rem}
+.square.recommended {border:2px solid var(--mint)}
+.outcomes {color:var(--muted)}
+.outcomes strong {color:var(--text)}
+.result-bar {display:flex;height:6px;min-width:96px;margin-top:5px;overflow:hidden;border-radius:4px}
+.result-bar span:nth-child(1) {background:var(--mint)}
+.result-bar span:nth-child(2) {background:#79838d}
+.result-bar span:nth-child(3) {background:var(--amber)}
+.test-panel {border-top:1px solid var(--line);margin-top:16px;padding-top:13px}
+.test-panel .controls {align-items:end;margin-top:8px}
+.queue {display:grid;gap:6px;list-style:none;padding:0;margin:10px 0 0}
+.queue li {display:flex;align-items:center;gap:6px}
+.queue li button:first-child {text-align:left}
+.empty-row {color:var(--muted);padding:16px 7px}
+@media(max-width:790px) {.workbench {grid-template-columns:1fr}.board {max-width:350px}.scroller{max-height:480px}}
+</style>
+</head>
+<body>
+<main>
+  <nav><a href="/">Training dashboard</a><a href="/testing">Testing arena</a></nav>
+  <h1>Opening explorer</h1>
+  <section class="card progress-card" aria-labelledby="progress-title">
+    <div class="progress-header">
+      <h2 id="progress-title">Research progress</h2>
+      <span id="run-state" class="run-state" role="status">Checking status…</span>
+    </div>
+    <div id="sweep-progress" hidden>
+      <dl class="progress-metrics">
+        <div><dt>Games saved</dt><dd id="progress-saved">—</dd></div>
+        <div><dt>Games remaining</dt><dd id="progress-remaining">—</dd></div>
+        <div><dt>First moves fully tested</dt><dd id="progress-moves">—</dd></div>
+        <div><dt>Elapsed this run</dt><dd id="progress-elapsed">—</dd></div>
+        <div><dt>Estimated time left</dt><dd id="progress-eta">—</dd></div>
+      </dl>
+      <div class="progress-label"><span id="progress-count"></span><strong id="progress-percent"></strong></div>
+      <progress id="progress-track" class="track" aria-label="First-move sweep progress" max="1" value="0"></progress>
+    </div>
+    <p class="status" id="status"></p>
+    <details id="run-details" class="run-details" hidden>
+      <summary>Research details</summary>
+      <p class="details-copy" id="run-settings"></p>
+      <p class="details-copy" id="run-opponents"></p>
+      <p class="details-copy" id="continuation-counts"></p>
+      <div class="progress-grid" id="continuation-grid"></div>
+      <div class="progress-grid" id="progress-grid"></div>
+    </details>
+  </section>
+  <div class="controls">
+    <label>Obstacle<select id="obstacle"><option value="0">Corner (0,0)</option><option value="1">Edge (0,1)</option><option value="2">Center (1,1)</option></select></label>
+    <label>Removed piece<select id="removed"><option value="0">Small</option><option value="1">Medium</option><option value="2">Large</option></select></label>
+    <label>Game results<select id="suite"><option value="">All comparisons</option></select></label>
+    <label>Search analysis<select id="run"><option value="">Latest search</option></select></label>
+    <button id="back" type="button">← Back</button>
+  </div>
+  <nav class="trail" id="trail" aria-label="Opening line"></nav>
+  <div class="workbench">
+    <section class="card" aria-label="Current board">
+      <h2 id="turn">Player 1 · Move 1</h2>
+      <div class="board" id="board" aria-label="Gobblet board"></div>
+      <div id="reserve" class="reserve"></div>
+      <p class="details-copy">Drag a piece to a legal square, or click the piece and its destination. You can keep playing until the game ends.</p>
+      <div class="legend"><span><i style="--swatch:var(--blue)"></i>Three-line square</span><span><i style="--swatch:var(--mint)"></i>Contests all targets</span></div>
+    </section>
+    <section class="card">
+      <section class="analysis-panel" aria-labelledby="analysis-title">
+        <div class="analysis-header">
+          <h2 id="analysis-title">Top search lines</h2>
+          <label>Lines<select id="analysis-count"><option>1</option><option selected>3</option><option>5</option><option>8</option></select></label>
+        </div>
+        <p class="analysis-meta" id="analysis-message" role="status">Analyzing this position…</p>
+        <div id="analysis-lines"></div>
+      </section>
+      <div class="moves-head">
+        <h2>Continuations</h2>
+        <div class="controls">
+          <label>Sort<select id="sort"><option value="wins">Win rate</option><option value="played">Most played</option><option value="games">Most games</option><option value="score">Search score</option><option value="pressure">Attacking potential</option><option value="book">Book first</option></select></label>
+          <label>Results<select id="result-source"><option value="all">All results</option><option value="played">Moves played</option><option value="tested">Forced tests</option></select></label>
+          <label>Opponent<select id="opponent"><option value="">All tested</option></select></label>
+        </div>
+      </div>
+      <p class="details-copy" id="position-results" aria-live="polite"></p>
+      <label class="inline-check"><input type="checkbox" id="show-unplayed"> Show untested moves</label>
+      <p class="details-copy">Wins, draws, and losses are from the mover’s perspective. Play share counts moves the agents chose. Symmetric moves share results.</p>
+      <p class="details-copy" id="line-results"></p>
+      <div class="scroller"><table>
+        <thead><tr><th scope="col">Move</th><th scope="col">Eval</th><th scope="col">Played</th><th scope="col">Win % / W–D–L</th></tr></thead>
+        <tbody id="moves"></tbody>
+      </table></div>
+      <div class="test-panel">
+        <h2>Play test games</h2>
+        <p class="details-copy">Check moves to force each one in a test. Leave them unchecked to let both agents choose their moves from this position.</p>
+        <div class="controls">
+          <label>Games per opponent<input id="test-games" type="number" min="1" value="10" required></label>
+          <button class="primary" id="add" type="button" disabled>Run test games</button>
+          <button id="queue-position" type="button" disabled>Queue position</button>
+          <label class="inline-check"><input id="include-current" type="checkbox" checked> Include current position</label>
+          <button id="stop-tests" type="button" disabled>Stop research</button>
+        </div>
+        <ul id="test-queue" class="queue" aria-label="Queued positions"></ul>
+        <p class="details-copy" id="test-summary" aria-live="polite"></p>
+      </div>
+    </section>
+  </div>
+  <details class="card" open>
+    <summary>First-move sweep</summary>
+    <form id="settings">
+      <p class="details-copy">Play out every highlighted first move as Player 1. Mirror-equivalent moves share results.</p>
+      <div class="controls settings-block">
+        <label>Games per move against each opponent<input name="games" type="number" min="1" value="10" required></label>
+        <label>Game budget<select id="budget"><option value="fast">Fast · fixed nodes</option><option value="clock">Timed · fixed seconds</option></select></label>
+        <label id="nodes-budget">Nodes per turn<input name="nodes" type="number" min="1" value="20000" required></label>
+        <label id="clock-budget" hidden>Seconds per turn<input name="movetime" type="number" min=".05" max="2" step=".05" value="1.7" required></label>
+        <label>Workers<input name="workers" type="number" min="1" value="30" required></label>
+      </div>
+      <fieldset>
+        <legend>Starting configurations</legend>
+        <div class="actions">
+          <label>Piece removed across all three boards
+            <select id="setup-size"><option value="0">Small</option><option value="1">Medium</option><option value="2">Large</option><option value="all">All three sizes</option><option value="custom" disabled>Custom selection</option></select>
+          </label>
+        </div>
+        <div class="history-selection" id="setups"></div>
+      </fieldset>
+      <fieldset><legend>Opponents</legend><div class="checkboxes" id="pool"></div></fieldset>
+      <p class="details-copy" id="sweep-size" aria-live="polite"></p>
+      <div class="actions">
+        <button id="start" class="primary" type="submit">Start / resume first-move sweep</button>
+        <button type="button" id="stop">Stop</button>
+      </div>
+      <details class="settings-block">
+        <summary>Study continuations and run additional games</summary>
+        <p class="details-copy">Play a high-win first move on the board, then choose Research replies here to study how the opponent can respond.</p>
+        <div class="controls settings-block">
+          <label>Last ply for automated tree research<input name="plies" type="number" min="1" max="12" value="5"></label>
+          <label>Boards kept per setup per ply<input name="positions" type="number" min="0" value="4"></label>
+          <label>Branches followed per board<input name="width" type="number" min="0" value="4"></label>
+          <label>Search lookahead in plies<input name="depth" type="number" min="2" max="4" value="3"></label>
+          <label>Moves played out per board<input name="candidates" type="number" min="0" value="3"></label>
+          <label>Games per opponent for tree research<input id="tree-games" type="number" min="1" value="1"></label>
+          <label>Maximum score gap for automatic trials<input name="margin" type="number" min="0" step=".1" value="3"></label>
+          <label>First squares for a new tree<select name="scope"><option value="geometry">Highlighted squares</option><option value="all">All squares</option></select></label>
+          <label>Self-play positions to revisit<input name="balanced-limit" type="number" min="1" value="5"></label>
+        </div>
+        <div class="actions">
+          <button id="focused" type="submit">Research replies here</button>
+          <button id="tree" type="submit">Research a full opening tree</button>
+          <button id="balanced" type="submit">Deepen balanced positions</button>
+          <button id="show-balanced" type="button">Show balanced positions</button>
+        </div>
+        <p class="details-copy">Set the board or branch limit to zero to include all. Balanced research revisits lines where Player 1 earned 35–65% of self-play points.</p>
+        <div id="balanced-list" class="actions"></div>
+      </details>
+    </form>
+  </details>
+  <details class="card">
+    <summary>Export opening book</summary>
+    <div class="controls download">
+      <label>Minimum clean games per opponent<input type="number" id="minimum" min="1" value="1"></label>
+      <label>Alternatives per position<input type="number" id="alternatives" min="1" max="10" value="3"></label>
+      <label>Move rank for book.txt<input type="number" id="variant" min="1" max="10" value="1"></label>
+      <button id="export-book" type="button">Download book.txt</button>
+      <button id="export-list" type="button">Download ranked candidates</button>
+    </div>
+    <p class="details-copy">Exports use the selected comparison, or the latest one when viewing all comparisons, and the selected starting configurations. Book entries without a qualifying alternative use the current book.</p>
+  </details>
+  <p class="message" id="message" role="status"></p>
+</main>
+<script>
+const el = id => document.getElementById(id);
+const sizeNames = ['S', 'M', 'L'];
+const owners = ['var(--blue)', 'var(--amber)'];
+let line = [], data, request = 0, notice = '';
+const checked = new Set();
+const queued = new Map();
+let currentPick = null, analysis = null, analysisRequest = null, submitting = false;
+let selected = null, dragging = false, loading = false;
+let progressLoading = false, activeProgressRun = null, progressSamples = [];
+function node(tag, text, className) {
+  const item = document.createElement(tag);
+  if (text !== undefined) item.textContent = text;
+  if (className) item.className = className;
+  return item;
+}
+const square = rc => `(${rc.join(',')})`;
+const moveName = ([src, dest, size]) => `${sizeNames[size]} ${src ? square(src) + ' → ' : ''}${square(dest)}`;
+function navigate(next) {
+  checked.clear();
+  selected = null;
+  dragging = false;
+  line = next;
+  data = undefined;
+  currentPick = null;
+  analysis = null;
+  analysisRequest?.abort();
+  analysisRequest = null;
+  renderAnalysis();
+  renderTestControls();
+  load();
+}
+const sameSquare = (a,b) => String(a) === String(b);
+function optionsFor(source) {
+  if (!source || !data || data.finished) return [];
+  return data.moves.filter(({move:[src,,size]}) => sameSquare(src,source.src) && size === source.size);
+}
+function setPiece(source) {
+  selected = source;
+  const destinations = optionsFor(source).map(m => String(m.move[1]));
+  el('board').querySelectorAll('[data-cell]').forEach(cell => {
+    cell.classList.toggle('valid', destinations.includes(cell.dataset.cell));
+    cell.classList.toggle('selected', Boolean(source?.src) && String(source.src) === cell.dataset.cell);
+  });
+  el('reserve').querySelectorAll('[data-size]').forEach(piece => {
+    piece.classList.toggle('selected', Boolean(source && !source.src && source.size === Number(piece.dataset.size)));
+  });
+}
+function place(dest) {
+  if (loading) return false;
+  const move = optionsFor(selected).find(row => sameSquare(row.move[1],dest));
+  if (!move) return false;
+  navigate([...line,move.move]);
+  return true;
+}
+function draggable(element, source) {
+  element.draggable = true;
+  element.addEventListener('dragstart', event => {
+    if (loading) { event.preventDefault(); return; }
+    dragging = true;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', 'Gobblet piece');
+    setPiece(source);
+  });
+  element.addEventListener('dragend', () => { dragging = false; });
+}
+function renderBoard() {
+  const board = el('board');
+  board.replaceChildren(node('span'));
+  for (let c = 0; c < 4; c++) board.append(node('span', c, 'coord'));
+  data.board.forEach((row, r) => {
+    board.append(node('span', r, 'coord'));
+    row.forEach((stack, c) => {
+      const key = `${r},${c}`;
+      const target = data.targets.some(t => String(t) === key);
+      const contest = data.contest.some(t => String(t) === key);
+      const blocked = stack.includes(3);
+      const cell = node('button', undefined, `square ${(r+c)%2 ? 'alt' : ''} ${target ? 'target' : ''} ${contest ? 'contest' : ''} ${blocked ? 'blocked' : ''}`);
+      cell.type = 'button';
+      cell.dataset.cell = key;
+      cell.setAttribute('aria-label', `${square([r,c])} ${blocked ? 'blocked' : stack.map((p,s) => p ? `Player ${p} ${sizeNames[s]}` : '').filter(Boolean).join(', ') || 'empty'}`);
+      if (blocked) cell.textContent = '×';
+      else {
+        const top = stack.reduce((last, p, s) => p ? s : last, -1);
+        const source = {src:[r,c],size:top};
+        if (optionsFor(source).length) draggable(cell,source);
+        cell.onclick = () => {
+          if (!place([r,c])) setPiece(optionsFor(source).length ? source : null);
+        };
+        cell.ondragover = event => {
+          if (dragging && optionsFor(selected).some(row => sameSquare(row.move[1],[r,c]))) event.preventDefault();
+        };
+        cell.ondrop = event => {
+          event.preventDefault();
+          if (dragging) place([r,c]);
+        };
+        for (let s = top; s >= 0; s--) {
+          if (!stack[s]) continue;
+          const piece = node('span', undefined, `piece ${s !== top ? 'covered' : ''}`);
+          piece.style.setProperty('--owner', owners[stack[s]-1]);
+          piece.style.setProperty('--size', `${30+18*s}%`);
+          piece.setAttribute('aria-hidden', 'true');
+          cell.append(piece);
+        }
+        if (target) cell.append(node('small','3'));
+      }
+      board.append(cell);
+    });
+  });
+  el('turn').textContent = data.finished ? (data.winner ? `Player ${data.winner} wins` : 'Draw') :
+      `Player ${data.ply % 2 + 1} · Move ${data.ply + 1}`;
+  el('reserve').replaceChildren(...data.reserves.map((reserves,i) => {
+    const row = node('div',undefined,'reserve-row');
+    row.append(node('span',`Player ${i+1}`));
+    reserves.forEach((n,size) => {
+      const piece = node('button',`${sizeNames[size]} × ${n}`,'reserve-piece');
+      piece.type = 'button';
+      piece.dataset.size = size;
+      const source = {src:null,size};
+      piece.disabled = i !== data.ply % 2 || !optionsFor(source).length;
+      if (!piece.disabled) {
+        draggable(piece,source);
+        piece.onclick = () => setPiece(source);
+      }
+      row.append(piece);
+    });
+    return row;
+  }));
+  setPiece(selected);
+}
+const total = values => values.reduce((sum, n) => sum + n, 0);
+const percent = value => `${(100 * value).toFixed(1)}%`;
+const moveKey = move => JSON.stringify(move);
+const picked = move => currentPick && moveKey(move) === moveKey(currentPick.move);
+function scoreText(score) {
+  if (score === null) return '—';
+  if (Math.abs(score) > data.win_bound) return score > 0 ? 'Win' : 'Loss';
+  return (score > 0 ? '+' : '') + score.toFixed(2);
+}
+function highlightMove(move, active) {
+  for (const rc of move.slice(0,2).filter(Boolean)) {
+    el('board').querySelector(`[data-cell="${rc}"]`)?.classList.toggle('hover',active);
+  }
+}
+const countFor = (record, opponent) => opponent ? record.opponents[opponent] ?? [0,0,0] : record.wdl;
+const flagsFor = (record, opponent) => opponent ? record.flagged_by_opponent[opponent] ?? 0 : record.flagged;
+function renderMoves() {
+  const opponent = el('opponent').value;
+  const source = el('result-source').value;
+  const showLegal = el('show-unplayed').checked;
+  const unique = new Map();
+  for (const move of data.moves) {
+    const key = moveKey(move.equivalent);
+    const existing = unique.get(key);
+    if (!existing || picked(move.move) || (!picked(existing.move) && move.planned)) unique.set(key,move);
+  }
+  const rows = [...unique.values()].map(move => {
+    const selectedResults = source === 'tested' ? [move.tested] :
+      source === 'played' ? move.played : [move.tested,...move.played];
+    const wdl = [0,0,0];
+    for (const record of selectedResults) countFor(record,opponent).forEach((n,i) => { wdl[i] += n; });
+    const clean = total(wdl);
+    const flagged = total(selectedResults.map(record => flagsFor(record,opponent)));
+    const played = total(move.played.map(record => total(countFor(record,opponent))));
+    const tested = total(countFor(move.tested,opponent));
+    return {move,wdl,clean,flagged,played,tested,winRate:clean ? wdl[0]/clean : -1};
+  });
+  const allPlayed = total(rows.map(row => row.played));
+  const allTested = total(rows.map(row => row.tested));
+  const anyResult = rows.some(row => row.clean || row.flagged);
+  el('position-results').textContent = data.finished ? 'Game finished.' : anyResult ?
+    `${number(allPlayed)} played · ${number(allTested)} forced tests` :
+    'No games recorded here for these filters. Play any legal move or start a test below.';
+  const moves = rows.filter(row => showLegal || row.clean || row.flagged || picked(row.move.move));
+  const byScore = (a,b) => (b.move.depth ?? -1) - (a.move.depth ?? -1) ||
+    (b.move.score ?? -Infinity) - (a.move.score ?? -Infinity);
+  const order = {
+    wins: (a,b) => b.winRate - a.winRate || b.clean - a.clean || byScore(a,b),
+    played: (a,b) => b.played - a.played || b.winRate - a.winRate || byScore(a,b),
+    games: (a,b) => b.clean - a.clean || b.winRate - a.winRate || byScore(a,b),
+    score: byScore,
+    pressure: (a,b) => (b.move.pressure ?? -1) - (a.move.pressure ?? -1) ||
+      (b.move.attack ?? -1) - (a.move.attack ?? -1) || byScore(a,b),
+    book: (a,b) => Number(b.move.planned) - Number(a.move.planned) || byScore(a,b)
+  }[el('sort').value];
+  const rendered = moves.sort(order).map(({move:m,wdl,clean,flagged,played,tested,winRate}) => {
+    const row = node('tr');
+    const label = node('td');
+    const id = moveKey(m.equivalent);
+    const box = node('input');
+    box.type = 'checkbox';
+    box.checked = checked.has(id);
+    box.setAttribute('aria-label', 'Test ' + moveName(m.move));
+    box.onchange = () => {
+      if (box.checked) checked.add(id); else checked.delete(id);
+      renderTestControls();
+    };
+    const button = node('button', moveName(m.move));
+    button.type = 'button';
+    button.onclick = () => navigate([...line,m.move]);
+    label.append(box,button);
+    if (picked(m.move)) label.append(node('small','Agent pick','planned'));
+    else if (m.planned) label.append(node('small','Book move'));
+    const notes = [...m.tags];
+    if (m.pressure) notes.push(`${m.pressure} winning ${m.pressure === 1 ? 'cell' : 'cells'}`);
+    if (m.routes.length) notes.push(`Attack ${m.routes.join(', ')}`);
+    if (m.pinned_pieces.length) notes.push(`Pins ${m.pinned_pieces.map(square).join(', ')}`);
+    if (notes.length) button.title = notes.join(' · ');
+    const score = m.score;
+    const evalCell = node('td',scoreText(score));
+    if (score !== null) evalCell.append(node('small', `Depth ${m.depth}`));
+    const frequency = node('td', played ? `${number(played)} · ${percent(played/allPlayed)}` : '—');
+    if (played) {
+      const [other,student] = m.played.map(record => countFor(record,opponent));
+      frequency.title = `Our agent W–D–L ${student.join('–')} · Other agents W–D–L ${other.join('–')}`;
+    }
+    const result = node('td',undefined,'outcomes');
+    if (clean) {
+      result.append(node('strong',percent(winRate)), document.createTextNode(` · ${wdl.map(number).join('–')}`));
+      const bar = node('div',undefined,'result-bar');
+      bar.setAttribute('aria-hidden','true');
+      wdl.forEach(n => {
+        const segment = node('span');
+        segment.style.width = `${100*n/clean}%`;
+        bar.append(segment);
+      });
+      result.append(bar);
+    } else result.textContent = '—';
+    const details = [];
+    if (tested && source !== 'played') details.push(`${number(tested)} forced`);
+    if (flagged) details.push(`${number(flagged)} flagged`);
+    if (details.length) result.append(node('small',details.join(' · ')));
+    row.append(label,evalCell,frequency,result);
+    row.onmouseenter = () => highlightMove(m.move,true);
+    row.onmouseleave = () => highlightMove(m.move,false);
+    button.onfocus = () => highlightMove(m.move,true);
+    button.onblur = () => highlightMove(m.move,false);
+    return row;
+  });
+  if (!rendered.length && !data.finished) {
+    const row = node('tr');
+    const cell = node('td','Use the board or show all legal moves to explore a new line.','empty-row');
+    cell.colSpan = 4;
+    row.append(cell);
+    rendered.push(row);
+  }
+  el('moves').replaceChildren(...rendered);
+  const [p1,d,p2] = data.self_play;
+  const rate = p1+d+p2 ? `Self-play P1–D–P2 ${p1}–${d}–${p2} · P1 points ${percent((p1+d/2)/(p1+d+p2))}` : '';
+  const seats = data.line_stats.map((record, i) => {
+    const [w,d,l] = countFor(record,opponent);
+    return w+d+l ? `Agent as P${i+1} ${percent(w/(w+d+l))} wins (${w}–${d}–${l})` : '';
+  });
+  el('line-results').textContent = [rate,...seats].filter(Boolean).join(' · ');
+}
+function markAgentChoice() {
+  for (const cell of el('board').querySelectorAll('[data-cell]')) {
+    cell.classList.toggle('recommended', Boolean(currentPick && String(currentPick.move[1]) === cell.dataset.cell));
+  }
+}
+function renderAnalysis() {
+  const container = el('analysis-lines');
+  const message = el('analysis-message');
+  container.replaceChildren();
+  if (!analysis?.lines.length) {
+    message.textContent = data?.finished ? 'Game finished.' : 'Analyzing this position…';
+    return;
+  }
+  const count = Number(el('analysis-count').value);
+  const visible = analysis.lines.slice(0,count);
+  const choice = analysis.lines.find(row => row.choice);
+  if (choice && !visible.includes(choice)) visible.push(choice);
+  message.textContent = `Depth ${visible[0].depth} · Scores for Player ${data.ply % 2 + 1}`;
+  for (const row of visible) {
+    const item = node('div',undefined,'analysis-row');
+    const first = row.moves[0];
+    const play = node('button',moveName(first));
+    play.setAttribute('aria-label','Play ' + moveName(first));
+    play.onclick = () => navigate([...line,first]);
+    play.onfocus = () => highlightMove(first,true);
+    play.onblur = () => highlightMove(first,false);
+    item.onmouseenter = () => highlightMove(first,true);
+    item.onmouseleave = () => highlightMove(first,false);
+    item.append(node('span',scoreText(row.score),'analysis-score'),play);
+    const continuation = node('div');
+    if (row.moves.length > 1) {
+      const details = node('details');
+      const preview = row.moves.slice(1).map(moveName).join('  ·  ');
+      const summary = node('summary',preview);
+      summary.title = preview;
+      summary.setAttribute('aria-label','Expand line starting with ' + moveName(first));
+      const steps = node('div',undefined,'analysis-steps');
+      row.moves.forEach((move,index) => {
+        const button = node('button',`${data.ply + index + 1}. ${moveName(move)}`);
+        button.onclick = () => navigate([...line,...row.moves.slice(0,index + 1)]);
+        steps.append(button);
+      });
+      details.append(summary,steps);
+      continuation.append(details);
+    }
+    if (row.choice) continuation.append(node('p',row.choice === 'book' ? 'Agent choice · Opening book' : 'Agent choice · Timed search','analysis-choice'));
+    item.append(continuation);
+    container.append(item);
+  }
+}
+async function loadAnalysis(query) {
+  if (data.finished || analysisRequest) return;
+  const controller = new AbortController();
+  analysisRequest = controller;
+  const params = new URLSearchParams({analysis:1, obstacle:query.get('obstacle'),
+    removed:query.get('removed'), line:query.get('line')});
+  try {
+    const response = await fetch('/api/openings?' + params,{signal:controller.signal});
+    const result = await response.json();
+    if (analysisRequest !== controller || !data) return;
+    if (!response.ok || !result.lines?.length) throw Error('Analysis unavailable');
+    analysis = result;
+    currentPick = result.choice;
+    renderAnalysis();
+    markAgentChoice();
+    renderMoves();
+  } catch (error) {
+    if (analysisRequest === controller) {
+      analysisRequest = null;
+      el('analysis-message').textContent = 'Analysis unavailable.';
+    }
+  }
+}
+function currentTarget() {
+  if (!data || data.finished) return null;
+  const moves = new Map();
+  for (const row of data.moves) {
+    const id = moveKey(row.equivalent);
+    if (checked.has(id) && (!moves.has(id) || picked(row.move))) moves.set(id,row.move);
+  }
+  return {obstacle:Number(el('obstacle').value), removed:Number(el('removed').value), line, moves:[...moves.values()]};
+}
+function testTargets() {
+  const targets = new Map(queued);
+  const here = currentTarget();
+  if (here && el('include-current').checked) targets.set(moveKey(here),here);
+  return [...targets.values()];
+}
+function renderTestControls() {
+  const targets = testTargets();
+  const opponents = el('pool').querySelectorAll('input:checked').length;
+  const games = el('test-games').valueAsNumber;
+  const running = data?.job.running ?? false;
+  el('queue-position').disabled = !currentTarget();
+  el('add').disabled = submitting || running || !targets.length || !opponents || !el('test-games').validity.valid;
+  el('stop-tests').disabled = submitting || !running;
+  const totalGames = () => games * opponents * total(targets.map(target => target.moves.length || 2));
+  el('test-summary').textContent = targets.length && Number.isInteger(games) && games > 0 ?
+    `Up to ${number(totalGames())} games across ${targets.length} ${targets.length === 1 ? 'selection' : 'selections'} · ${opponents} opponents. Unforced games play both seats.` :
+    'Set the game count and choose opponents or a budget in the research settings.';
+}
+function renderQueue() {
+  el('test-queue').replaceChildren(...[...queued].map(([key,target]) => {
+    const item = node('li');
+    const setup = `${obstacleNames[target.obstacle]} · ${pieceNames[target.removed]} removed`;
+    const visit = node('button',`${setup} · ${target.line.map(moveName).join(' / ') || 'Start'} · ${target.moves.map(moveName).join(', ') || 'Both seats'}`);
+    visit.onclick = () => {
+      el('obstacle').value = target.obstacle;
+      el('removed').value = target.removed;
+      navigate(target.line);
+    };
+    const remove = node('button','Remove');
+    remove.setAttribute('aria-label', 'Remove ' + visit.textContent);
+    remove.onclick = () => { queued.delete(key); renderQueue(); };
+    item.append(visit,remove);
+    return item;
+  }));
+  renderTestControls();
+}
+function options(select, items, first, fallback) {
+  const selected = select.value;
+  select.replaceChildren(new Option(first, ''), ...items.map(([value,label]) => new Option(label,value)));
+  select.value = items.some(([value]) => value === selected) ? selected : fallback;
+}
+const obstacleNames = ['Corner','Edge','Center'];
+const pieceNames = ['Small','Medium','Large'];
+const opponentName = id => id === 'student_agent' ? 'Self-play' : id.replace('_agent','');
+const number = value => value.toLocaleString();
+function duration(seconds) {
+  const minutes = Math.floor(seconds / 60);
+  if (minutes >= 60) return `${Math.floor(minutes/60)} h ${minutes%60} min`;
+  if (minutes) return `${minutes} min ${Math.floor(seconds%60)} s`;
+  return `${Math.floor(seconds)} s`;
+}
+function renderResearchDetails(job, continuations, sweep) {
+  const args = job.args;
+  el('run-details').hidden = !args.mode;
+  el('progress-grid').hidden = !sweep;
+  if (!args.mode) return;
+  const modes = {add:'Position tests',openers:'First-move sweep',tree:'Opening tree',balanced:'Balanced positions'};
+  const budget = args.movetime ? `${args.movetime} s per turn` : `${number(args.nodes)} nodes per turn`;
+  const settings = [modes[args.mode],budget,`${args.workers} workers`];
+  if (args.mode === 'tree' || args.mode === 'balanced') {
+    settings.push(`Through move ${args.plies}`, `Depth ${args.depth}`, `${args.candidates} automatic candidates`);
+  }
+  el('run-settings').textContent = settings.join(' · ');
+  el('run-opponents').textContent = `Opponents · ${args.opponents.map(opponentName).join(', ')}`;
+  const rows = continuations ?? [];
+  const known = rows.length && rows.every(row => row.saved_games !== null);
+  el('continuation-counts').textContent = known ?
+    `${number(total(rows.map(row => row.saved_games)))} / ${number(total(rows.map(row => row.games)))} games saved · ${rows.length} ${rows.length === 1 ? 'test' : 'tests'}` : '';
+  el('continuation-grid').replaceChildren(...rows.map(row => {
+    const item = node('div',undefined,'progress-setup');
+    const setup = `${obstacleNames[row.obstacle]} · ${pieceNames[row.removed]} removed`;
+    const test = row.move ? `Force ${moveName(row.move)}` : 'Play both seats';
+    const button = node('button',`${setup} · ${test}`);
+    const path = row.line.map(moveName).join(' / ') || 'Starting position';
+    button.onclick = () => {
+      el('obstacle').value = row.obstacle;
+      el('removed').value = row.removed;
+      navigate(row.line);
+    };
+    item.append(button);
+    if (row.saved_games !== null) {
+      const bar = node('progress',undefined,'track');
+      bar.max = row.games;
+      bar.value = row.saved_games;
+      bar.setAttribute('aria-label',button.textContent);
+      item.append(bar);
+    }
+    const done = row.saved_games === null ? `${number(row.games)} games planned` :
+      `${number(row.saved_games)} / ${number(row.games)} games · ${row.saved} / ${row.samples} samples`;
+    item.append(node('p',`Move ${row.line.length + 1} · ${done}`),node('p',path));
+    return item;
+  }));
+}
+function renderProgress({job,sweep,continuations,now}) {
+  const labels = {'never run':'Ready',running:'Running',finished:'Finished',stopped:'Stopped',
+                  crashed:'Failed',interrupted:'Interrupted'};
+  const status = !job.running && job.status === 'running' ? 'interrupted' : job.status;
+  el('run-state').dataset.state = status;
+  const label = labels[status] ?? status;
+  if (el('run-state').textContent !== label) el('run-state').textContent = label;
+  el('sweep-progress').hidden = !sweep;
+  el('status').hidden = Boolean(sweep && status !== 'crashed' && status !== 'interrupted');
+  el('status').textContent = job.info || (job.running ? 'Preparing research…' : 'Start a sweep to see live results.');
+  renderResearchDetails(job,continuations,sweep);
+  if (!sweep) return;
+  const remaining = sweep.games - sweep.saved;
+  el('progress-saved').textContent = number(sweep.saved);
+  el('progress-remaining').textContent = number(remaining);
+  el('progress-moves').textContent = `${number(sweep.finished_moves)} / ${number(sweep.moves)}`;
+  el('progress-elapsed').textContent = duration(Math.max(0,(job.running ? now : job.heartbeat) - job.started));
+  el('progress-count').textContent = `${number(sweep.games)} games planned · ${sweep.opponents} opponents · ${sweep.per_opponent} games each`;
+  el('progress-percent').textContent = `${(100*sweep.saved/sweep.games).toFixed(1)}%`;
+  el('progress-track').max = sweep.games;
+  el('progress-track').value = sweep.saved;
+  if (activeProgressRun !== job.started) {
+    activeProgressRun = job.started;
+    progressSamples = [];
+  }
+  let eta = '—';
+  if (job.running && remaining) {
+    progressSamples.push([now,sweep.saved]);
+    progressSamples = progressSamples.filter(([t]) => now-t <= 60);
+    const [earliest,previous] = progressSamples[0];
+    const elapsed = now - earliest;
+    const gained = sweep.saved - previous;
+    if (elapsed >= 15 && gained > 0) eta = `≈ ${duration(remaining*elapsed/gained)}`;
+  }
+  el('progress-eta').textContent = eta;
+  el('progress-grid').replaceChildren(...sweep.configurations.map(config => {
+    const group = node('div',undefined,'progress-setup');
+    const label = `${obstacleNames[config.obstacle]} · ${pieceNames[config.removed]} removed`;
+    const bar = node('progress',undefined,'track');
+    bar.max = config.games;
+    bar.value = config.saved;
+    bar.setAttribute('aria-label',label);
+    group.append(node('p', label),bar,
+      node('p', `${number(config.saved)} / ${number(config.games)} games · ${config.finished_moves}/${config.moves} moves`));
+    return group;
+  }));
+}
+async function refreshProgress() {
+  if (progressLoading) return;
+  progressLoading = true;
+  try {
+    const response = await fetch('/api/openings?progress=1');
+    if (!response.ok) throw Error('Status unavailable');
+    renderProgress(await response.json());
+  } catch (error) {
+    el('run-state').dataset.state = 'interrupted';
+    el('run-state').textContent = 'Status unavailable';
+  } finally {
+    progressLoading = false;
+  }
+}
+function setupChoices() {
+  return [...el('setups').querySelectorAll('input:checked')].map(input => JSON.parse(input.value));
+}
+function summarizeSweep() {
+  const count = setupChoices().reduce((sum, [obstacle]) => sum + [12,15,12][obstacle], 0);
+  const opponents = el('pool').querySelectorAll('input:checked').length;
+  const games = Number(el('settings').elements.games.value);
+  const total = count * opponents * games;
+  el('sweep-size').textContent = `${count} distinct first moves × ${opponents} opponents × ${games} games = ${total.toLocaleString()} games. Resuming reuses saved results.`;
+}
+function showBudget() {
+  const timed = el('budget').value === 'clock';
+  el('nodes-budget').hidden = timed;
+  el('clock-budget').hidden = !timed;
+  el('settings').elements.nodes.disabled = timed;
+  el('settings').elements.movetime.disabled = !timed;
+}
+function addCheckbox(parent, value, label, enabled) {
+  const wrapper = node('label');
+  const input = node('input');
+  input.type = 'checkbox';
+  input.value = value;
+  input.checked = enabled;
+  wrapper.append(input, document.createTextNode(label));
+  parent.append(wrapper);
+}
+obstacleNames.forEach((name,index) => {
+  const group = node('div',undefined,'checkboxes');
+  group.append(node('strong',name));
+  pieceNames.forEach((piece,size) => addCheckbox(group,JSON.stringify([index,size]),piece,size === 0));
+  el('setups').append(group);
+});
+el('setup-size').onchange = () => {
+  const choice = el('setup-size').value;
+  el('setups').querySelectorAll('input').forEach(input => {
+    input.checked = choice === 'all' || JSON.parse(input.value)[1] === Number(choice);
+  });
+  summarizeSweep();
+  if (choice !== 'all' && line.length === 0 && el('removed').value !== choice) {
+    el('removed').value = choice;
+    navigate([]);
+  }
+};
+el('setups').onchange = () => {
+  const choices = setupChoices();
+  const sizes = new Set(choices.map(([,size]) => size));
+  el('setup-size').value = choices.length === 9 ? 'all' :
+    choices.length === 3 && sizes.size === 1 ? String([...sizes][0]) : 'custom';
+  summarizeSweep();
+};
+el('pool').onchange = summarizeSweep;
+el('settings').elements.games.oninput = summarizeSweep;
+el('budget').onchange = showBudget;
+showBudget();
+async function load() {
+  const version = ++request;
+  loading = true;
+  const q = new URLSearchParams({obstacle: el('obstacle').value, removed: el('removed').value,
+                                 line: JSON.stringify(line), run: el('run').value, suite:el('suite').value});
+  try {
+    const response = await fetch('/api/openings?' + q);
+    const result = await response.json();
+    if (version !== request) return;
+    if (!response.ok || result.error) throw Error(result.error ?? 'Unable to load opening');
+    if (!('win_bound' in result)) throw Error('Restart the training dashboard with make server to load the updated explorer.');
+    data = result;
+    if (!el('pool').childElementCount) {
+      data.roster.forEach(name => addCheckbox(el('pool'),name,opponentName(name),data.default_pool.includes(name)));
+    }
+    summarizeSweep();
+    options(el('run'), data.runs.filter(r => !['add','openers'].includes(r.config.mode)).map(r => [r.id,`${r.id} · D${r.config.depth} · ${r.config.scope}`]), 'Latest search', '');
+    options(el('suite'), data.suites.map(s => [s.id,`${s.id} · ${s.config.movetime ? s.config.movetime + ' s' : s.config.nodes.toLocaleString() + ' nodes'} · ${s.config.opponents.length} opponents`]), 'All comparisons', '');
+    const opponents = new Set(data.moves.flatMap(m =>
+      [m.tested,...m.played].flatMap(record => Object.keys(record.opponents))));
+    options(el('opponent'), [...opponents].map(o => [o,opponentName(o)]), 'All tested', '');
+    el('message').textContent = notice;
+    el('start').disabled = data.job.running;
+    el('tree').disabled = data.job.running;
+    el('focused').disabled = data.job.running || data.finished || line.length >= Number(el('settings').elements.plies.max);
+    el('balanced').disabled = data.job.running || !data.suite;
+    el('stop').disabled = !data.job.running;
+    el('back').disabled = line.length === 0;
+    el('trail').replaceChildren(...['Start',...line.map(moveName)].map((label,i) => {
+      const button = node('button',label);
+      if (i === line.length) button.setAttribute('aria-current','step');
+      button.onclick = () => navigate(line.slice(0,i));
+      return button;
+    }));
+    renderBoard();
+    markAgentChoice();
+    renderMoves();
+    renderTestControls();
+    if (data.finished) renderAnalysis();
+    else loadAnalysis(q);
+  } catch (error) {
+    if (version === request) el('message').textContent = error.message;
+  } finally {
+    if (version === request) loading = false;
+  }
+}
+async function send(action, operation = 'start') {
+  if (submitting) return;
+  submitting = true;
+  renderTestControls();
+  try {
+    const options = Object.fromEntries(new FormData(el('settings')));
+    options.opponents = [...el('pool').querySelectorAll('input:checked')].map(input => input.value).join(',');
+    options.setups = JSON.stringify(setupChoices());
+    options.mode = {start:'openers',tree:'tree',focused:'tree',add:'add',balanced:'balanced'}[operation];
+    if (['tree','focused','balanced'].includes(operation)) options.games = el('tree-games').value;
+    if (el('budget').value === 'fast') options.movetime = '0';
+    else options.nodes = '20000';
+    if (action === 'start' && !options.opponents) throw Error('Choose opponents in the research settings.');
+    if (action === 'start' && operation !== 'add' && !setupChoices().length) throw Error('Choose starting configurations.');
+    if (action === 'start' && operation === 'add') {
+      const targets = testTargets();
+      if (!targets.length || !el('test-games').reportValidity()) return;
+      options.games = el('test-games').value;
+      options.targets = JSON.stringify(targets);
+      if (!setupChoices().length) delete options.setups;
+    }
+    if (operation === 'balanced') options.suite = data.suite;
+    if (action === 'start' && operation === 'focused') {
+      if (!data || line.length >= Number(options.plies)) throw Error('Set the last move after the current position.');
+      options.start = JSON.stringify(currentTarget());
+    }
+    const res = await fetch('/api/job',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({job:'opening-research',action,options})});
+    const result = await res.json();
+    if (!res.ok) throw Error(result.error ?? 'Research request failed');
+    notice = result.messages.join(' · ');
+    if (action === 'start' && operation !== 'add') el('run').value = '';
+    if (action === 'start') {
+      el('suite').value = '';
+      if (data) data.job.running = true;
+      if (operation === 'add' && result.messages.some(message => message.includes('started (pid'))) {
+        queued.clear();
+        checked.clear();
+        if (data) renderMoves();
+        renderQueue();
+      }
+    }
+    el(action === 'start' ? 'start' : 'stop').disabled = true;
+    setTimeout(() => { load(); refreshProgress(); },500);
+  } catch (error) {
+    el('message').textContent = error.message;
+  } finally {
+    submitting = false;
+    renderTestControls();
+  }
+}
+el('settings').onsubmit = e => { e.preventDefault(); send('start',e.submitter?.id ?? 'start'); };
+el('stop').onclick = el('stop-tests').onclick = () => send('stop');
+el('add').onclick = () => send('start','add');
+el('queue-position').onclick = () => {
+  const here = currentTarget();
+  if (here) queued.set(moveKey(here),here);
+  renderQueue();
+};
+el('include-current').onchange = renderTestControls;
+el('test-games').oninput = renderTestControls;
+el('pool').addEventListener('change',renderTestControls);
+el('back').onclick = () => navigate(line.slice(0,-1));
+el('analysis-count').onchange = renderAnalysis;
+for (const id of ['obstacle','removed']) el(id).onchange = () => navigate([]);
+el('run').onchange = load;
+el('suite').onchange = () => {
+  const selectedSuite = data.suites.find(s => s.id === el('suite').value);
+  if (selectedSuite) {
+    const config = selectedSuite.config;
+    el('budget').value = config.movetime ? 'clock' : 'fast';
+    if (config.movetime) el('settings').elements.movetime.value = config.movetime;
+    if (config.nodes) el('settings').elements.nodes.value = config.nodes;
+    el('pool').querySelectorAll('input').forEach(input => { input.checked = config.opponents.includes(input.value); });
+    showBudget();
+    summarizeSweep();
+  }
+  load();
+};
+el('show-balanced').onclick = async () => {
+  const params = new URLSearchParams({suite:data.suite,balanced:1,setups:JSON.stringify(setupChoices()),
+                                    before:el('settings').elements.plies.value});
+  try {
+    const reply = await fetch('/api/openings?' + params);
+    const items = await reply.json();
+    if (!reply.ok) throw Error(items.error);
+    el('balanced-list').replaceChildren(...items.map(item => {
+      const text = `${obstacleNames[item.obstacle]} · ${pieceNames[item.removed]} removed · ply ${item.line.length} · P1 ${(100*item.p1_score).toFixed(1)}% · ${item.games} games`;
+      const button = node('button',text);
+      button.type = 'button';
+      button.onclick = () => {
+        el('obstacle').value = item.obstacle;
+        el('removed').value = item.removed;
+        navigate(item.line);
+      };
+      return button;
+    }));
+    if (!items.length) el('balanced-list').textContent = 'No qualifying self-play positions in this result group.';
+  } catch (error) {
+    el('message').textContent = error.message;
+  }
+};
+async function download(format) {
+  const params = new URLSearchParams({suite:data.suite,setups:JSON.stringify(setupChoices()),format,
+    top:el('alternatives').value,min_games:el('minimum').value,variant:el('variant').value});
+  try {
+    const response = await fetch('/api/openings/export?' + params);
+    if (!response.ok) throw Error((await response.json()).error);
+    const url = URL.createObjectURL(await response.blob());
+    const link = node('a');
+    link.href = url;
+    link.download = format === 'json' ? 'opening-candidates.json' : 'book.txt';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url),1000);
+  } catch (error) {
+    el('message').textContent = error.message;
+  }
+}
+el('export-book').onclick = () => download('book');
+el('export-list').onclick = () => download('json');
+for (const id of ['sort','opponent','result-source','show-unplayed']) el(id).onchange = () => { if (data) renderMoves(); };
+setInterval(() => {
+  if (!document.hidden && !loading && !dragging && !selected && !document.activeElement.closest('table')) load();
+}, 5000);
+setInterval(() => { if (!document.hidden) refreshProgress(); }, 4000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshProgress(); });
+load();
+refreshProgress();
+</script>
+</body>
+</html>

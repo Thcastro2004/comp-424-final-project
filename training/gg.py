@@ -209,26 +209,39 @@ def load_net(path):
 
 # ------------------------------------------------------------------------------- games
 
-def play_game(engine_1, engine_2, cell, removed, opening=(), rng=None, record=None):
+def play_game(engine_1, engine_2, cell, removed, opening=(), rng=None, record=None, opening_history=False, on_move=None):
     """Play one game, engine_1 as player 1. Returns a dict with winner (0 draw, 1, 2), reason,
     plies, strikes per player, and the slowest move of each player in seconds.
 
     record: optional function (board, reserves, player) -> sample or None, called before every
     move; the samples come back in "samples" as (player, sample, score) for the gradient training.
     score is what the mover's own search thought of the position (from the mover's side), or None
-    when the mover has no search (greedy, random) or found the move without searching."""
+    when the mover has no search (greedy, random) or found the move without searching.
+    on_move: optional callback for each accepted continuation move before it is applied,
+    receiving (board, reserves, ply, move). The supplied opening is already on the board."""
     rng = rng or random.Random(0)
     board, reserves = make_start(cell, removed)
     agents = {1: engine_1.new_agent(), 2: engine_2.new_agent()}
     engines = {1: engine_1, 2: engine_2}
     strikes, slowest = {1: 0, 2: 0}, {1: 0.0, 2: 0.0}
     ply = 0
+    opening_boards = []
     for src, dest, size in opening:                              # both agents just watch the opening
+        if opening_history:
+            opening_boards.append((board.copy(), reserves.copy()))
         helpers.execute_move(board, reserves, 1 + ply % 2, helpers.Move(src, dest, size))
         ply += 1
     for p in (1, 2):                                             # the agent counts its own turns
         if hasattr(agents[p], "turns"):
             agents[p].turns = (ply + 2 - p) // 2
+        if opening_boards and hasattr(agents[p], "searcher") and hasattr(agents[p].searcher, "saw"):
+            for i, (previous, hand) in enumerate(opening_boards):
+                state = agents[p].board.load(previous, hand)
+                agents[p].searcher.saw(state, i % 2)
+    if opening_history and opening:
+        over, winner, reason = helpers.check_endgame(board, reserves, 1 + ply % 2, ply)
+        if over:
+            return dict(winner=winner, reason=reason, plies=ply, strikes=strikes, slowest=slowest, samples=[])
     samples = []
     while True:
         p = 1 + ply % 2
@@ -254,6 +267,8 @@ def play_game(engine_1, engine_2, cell, removed, opening=(), rng=None, record=No
                 return dict(winner=3 - p, reason="forfeit", plies=ply, strikes=strikes, slowest=slowest,
                             samples=samples)
             move = helpers.random_move(board, reserves, p, np.random.default_rng(rng.randrange(1 << 30)))
+        if on_move is not None:
+            on_move(board, reserves, ply, move)
         helpers.execute_move(board, reserves, p, move)
         ply += 1
         over, winner, reason = helpers.check_endgame(board, reserves, 3 - p, ply)
