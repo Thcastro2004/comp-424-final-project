@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import db
+import openings
 import pipeline
 import testing
 
@@ -22,6 +23,7 @@ WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 METHODS = ("spsa", "evolution", "gradient", "nn-spsa", "nn-grad", "oracle")
 # Options the dashboard may pass to a job, with their type (anything else is refused).
 OPTIONS = {
+    openings.JOB: openings.OPTIONS,
     "arena": {"nodes": int, "oracle-minutes": float, "oracle-factor": int},
     "spsa": {"nodes": int, "self-ratio": float, "checkpoint-every": int, "horizon": int},
     "evolve": {"nodes": int, "pop": int, "keep": int, "games-per-pair": int, "league-pairs": int,
@@ -307,13 +309,13 @@ def api_testing(con, q):
 
 GET = {"/api/testing": api_testing, "/api/state": api_state, "/api/leaderboard": api_leaderboard, "/api/progress": api_progress,
        "/api/elo_history": api_elo_history, "/api/logs": api_logs, "/api/games": api_games,
-       "/api/agent": api_agent}
+       "/api/agent": api_agent, "/api/openings": openings.api}
 
 
 def post_job(body):
     action, job = body.get("action"), body.get("job")
     jobs = [j for j in pipeline.JOBS if pipeline.SHARE[j] or action == "stop"] if job == "all" else [job]
-    if action not in ("start", "stop") or any(j not in pipeline.JOBS + pipeline.TEST_JOBS for j in jobs):
+    if action not in ("start", "stop") or any(j not in pipeline.JOBS + pipeline.MANUAL_JOBS for j in jobs):
         return {"error": "bad request"}, 400
     messages = []
     for j in jobs:
@@ -338,28 +340,37 @@ def post_job(body):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def send(self, code, body, kind="application/json"):
+    def send(self, code, body, kind="application/json", filename=None):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(code)
         self.send_header("Content-Type", kind)
         self.send_header("Cache-Control", "no-store")
+        if filename:
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
 
     def do_GET(self):
         url = urlparse(self.path)
-        page = {"/": "index.html", "/index.html": "index.html", "/testing": "testing.html"}.get(url.path)
+        page = {"/": "index.html", "/index.html": "index.html", "/testing": "testing.html",
+                "/openings": "openings.html"}.get(url.path)
         if page:
             with open(os.path.join(WEB, page), "rb") as f:
                 return self.send(200, f.read(), "text/html; charset=utf-8")
         handler = GET.get(url.path)
-        if handler is None:
+        if handler is None and url.path != "/api/openings/export":
             return self.send(404, {"error": "not found"})
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         con = db.connect()
         try:
-            self.send(200, handler(con, q))
+            if url.path == "/api/openings/export":
+                filename, data = openings.export_book(con, q)
+                self.send(200, data, "application/json" if filename.endswith(".json") else "text/plain", filename)
+            else:
+                self.send(200, handler(con, q))
+        except ValueError as exc:
+            self.send(400, {"error": str(exc)})
         except Exception as exc:                          # keep the dashboard up whatever happens
             self.send(500, {"error": str(exc)})
         finally:

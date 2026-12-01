@@ -25,6 +25,7 @@ SHARE = {"arena": 5, "spsa": 10, "evolve": 0, "gradient": 3, "realtime": 4, "nn-
 # The testing arena (testing.py): started by hand from its page, never by "start all". It uses
 # nearly every core, so stop the training jobs first.
 TEST_JOBS = ("test-fast", "test-real")
+MANUAL_JOBS = TEST_JOBS + ("opening-research",)
 TEST_WORKERS = 30
 PYTHON = os.path.join(gg.ROOT, "env", "bin", "python")
 
@@ -66,7 +67,7 @@ def status(names=JOBS):
 
 def start(job, extra=()):
     """Start one job in the background unless it is running. Returns a message."""
-    if job not in JOBS + TEST_JOBS:
+    if job not in JOBS + MANUAL_JOBS:
         return f"unknown job {job}"
     if status((job,))[job]["running"]:
         return f"{job} is already running"
@@ -74,17 +75,21 @@ def start(job, extra=()):
     log = open(os.path.join(db.LOGS, f"{job}.log"), "a")
     log.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} start {job}\n")
     log.flush()
-    workers = TEST_WORKERS if job in TEST_JOBS else workers_for(job)
-    command = [PYTHON, "-u", os.path.join(gg.ROOT, "training", "jobs.py"), job,
-               "--workers", str(workers), *extra]           # a --workers in extra wins (argparse keeps the last)
-    process = subprocess.Popen(command, cwd=gg.ROOT, stdout=log, stderr=subprocess.STDOUT,
-                               stdin=subprocess.DEVNULL, start_new_session=True, env=os.environ.copy())
+    if job == "opening-research":
+        command = [PYTHON, "-u", os.path.join(gg.ROOT, "training", "openings.py"), *extra]
+    else:
+        workers = TEST_WORKERS if job in TEST_JOBS else workers_for(job)
+        command = [PYTHON, "-u", os.path.join(gg.ROOT, "training", "jobs.py"), job,
+                   "--workers", str(workers), *extra]
+    with log:
+        process = subprocess.Popen(command, cwd=gg.ROOT, stdout=log, stderr=subprocess.STDOUT,
+                                   stdin=subprocess.DEVNULL, start_new_session=True, env=os.environ.copy())
     return f"{job} started (pid {process.pid})"
 
 
 def stop(job):
     """Ask one job to stop: it finishes the game pairs it is playing, then exits."""
-    if job not in JOBS + TEST_JOBS:
+    if job not in JOBS + MANUAL_JOBS:
         return f"unknown job {job}"
     current = status((job,))[job]
     if not current["running"]:
@@ -95,7 +100,7 @@ def stop(job):
 
 def main():
     action = sys.argv[1] if len(sys.argv) > 1 else "status"
-    names = sys.argv[2:] or list(JOBS)
+    names = sys.argv[2:] or list(JOBS + MANUAL_JOBS)
     if action == "start":
         names = sys.argv[2:] or [job for job in JOBS if SHARE[job]]      # a paused job (share 0) only by name
         for job in names:
@@ -104,7 +109,7 @@ def main():
         for job in names:
             print(stop(job))
     else:
-        for job, s in status().items():
+        for job, s in status(names).items():
             seen = f"{time.time() - s['heartbeat']:.0f}s ago" if s["heartbeat"] else "-"
             print(f"{job:9s} {'RUNNING' if s['running'] else s['status']:10s} heartbeat {seen:>9s}  {s['info']}")
 

@@ -37,8 +37,50 @@ cp training/results/export/student_agent.py agents/student_agent.py
 | `export.py` | Trained agent → submission file, then the official validator. |
 | `match.py`, `bench.py`, `speed.py`, `gg.py` | One-off A vs B matches, a nodes-to-depth benchmark, a fair CPU-time speed comparison (works while training runs), shared game code. |
 | `versions/` | Frozen copies to compare against: `v1.py` (the anchor at 1000 Elo), `core0.py` (the first core agent), `core1.py` (after the speed work), `core2-lmr.py` (with late move reductions). |
+| `pool.py` | One agent file against the baseline pool (shallow, sloppy, v1, nn-spsa, greedy) from natural starts: all 48 setups, both seats, W/D/L per opponent and removed size. `--movetime 0.5` for quick tests, no `--movetime` for the real clock. |
+| `book.py` | Builds the opening book: `deep` (long searches of every opening position, up to symmetry), `trial` (plays out the best candidate moves against the pool), `write` (picks each entry's move, writes `results/book/book.txt`). |
+| `patches/draw_aware.py`, `patches/book.py` | The Nov 29 changes as scripted edits, so the same change goes into `core_agent.py` and a submission file: `draw_aware.py SRC DST`, then `book.py SRC DST results/book/book.txt`. |
+| `versions/` (Nov 29) | `student-before-draw-aware.py` (the submission before the Nov 29 work), `draw-aware.py` (draw-aware search, no book), `final.py` (draw-aware search + book: the new submission), `da-deepbook.py` (the 0.5 s test with the deep book before trials), `draw-aware-book.py` (empty book: the agent `book.py` builds and trials with), `core4-before-draw-aware.py` (core_agent.py before Nov 29). |
 
 ## The jobs
+
+### Opening research
+
+Open the explorer from the dashboard at [Opening explorer](http://127.0.0.1:8426/openings).
+Drag a reserve or board piece to a legal destination, or click the piece and destination.
+Manual exploration follows the game rules through the final move, including the 100-ply draw cap.
+Top search lines are ranked by the evaluation for the player to move, at a shared search depth.
+Click a first move to play it, or expand the line and click a later move to play through it.
+The explorer also marks the submitted agent's choice from its book or normal timed search.
+Expand Research details to see the job settings and the games saved for each position test.
+
+The continuation table shows evaluations, the games in which each move was chosen, and win,
+draw, and loss counts from the mover's perspective. The played counts include both players.
+Sort by win rate, play frequency, or sample size, and use the result-source filter to view
+naturally chosen moves or forced tests. Symmetric continuations share results. Earlier trials
+keep their recorded outcomes for the forced candidate. Their later moves were never saved.
+
+- **Run test games** plays the current position or queued selections. Check candidate moves
+  to force each one and play the rest of the game. With no moves checked, each opponent plays
+  the requested number of games in each seat. The budget and opponents come from the research
+  settings. Choose a comparison to reuse its settings. Samples accumulate for the same agent
+  versions, roster, and budget. Orientations and seeds vary by sample. A deterministic matchup
+  may repeat the same outcome in a previously tested orientation.
+- **Start / resume first-move sweep** plays every distinct highlighted opening as Player 1.
+  The default is small removed across the three obstacle classes, with 39 moves, 10 games per
+  move against each of eight opponents, 20,000 nodes per turn, and 30 workers. The removed-size
+  selector also offers all nine setups for 117 moves. Resuming fills missing games for the same
+  agent versions, opponents, and budget.
+- **Research replies here** and **Research a full opening tree** screen moves with fixed-depth
+  search before playing games. A timed budget uses an in-process wall clock.
+- **Deepen balanced positions** starts from previously tested positions where Player 1 earned
+  35–65% of self-play points in the selected comparison. Use a last-move limit beyond those
+  positions. The continuation table shows immediate winning cells and lines with at least two
+  attacking pieces and no opposing large.
+- **Export opening book** downloads `book.txt` in the existing book format, with the requested
+  ranked move where the game minimum is met. The JSON download keeps the top alternatives and
+  their results. To build an agent from the text export, pass it to `training/patches/book.py` with
+  `training/versions/draw-aware.py` as the source.
 
 | Job | Cores (of 32) | What it does | Output |
 |---|---|---|---|
