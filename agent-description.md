@@ -1,6 +1,6 @@
 # Student agent: summary (Dec 1 submission)
 
-**What it is:** one file (`agents/student_agent.py`, 424 KB, numpy + stdlib only), with all learned values embedded as constants. → [details](#t2-engine)
+**What it is:** one file (`agents/student_agent.py`, 968 lines, 410 KB, numpy + stdlib only), with all learned values embedded as constants. → [details](#t2-engine), [classes and methods](#t2-classes)
 - **Board:** six 16-bit bitboards (one per player and piece size), plus precomputed tables of the winning lines through each cell, so generating moves and checking for wins and threats is fast. → [board](#t2-board)
 - **Search:** negamax alpha-beta with:
   - iterative deepening, principal variation search (PVS) and late move reductions
@@ -41,6 +41,7 @@
   - Greedy 100%, shallow 0.875, sloppy 0.67, v1 0.665.
   - All five trained agents are about 0.5, almost all draws.
 - **Bots imitating classmates (400 games):** 215-185-0 (0.769), +0.014 over the previous submission on the same games.
+- **Stand-ins for typical strong teams (Dec 1, 200 games):** an MCTS agent 85-15-0 (0.925) and a strong alpha-beta agent 58-42-0 (0.790), 0 losses. → [details](#t9-standins)
 - **Head-to-head against the previous submission:** 4-194-2 over 200 games, so the two versions are equally strong.
 - **Final detector check (300 games):** 0 losses.
 - **Official grading command (against random, `--strict`):** 100-0-0.
@@ -76,7 +77,8 @@ Contents:
 | Nov 28 | `student-before-nn-spsa.py` → `core3-before-draws.py` | Selected `nn-spsa-0072`, then added repetition = draw, threat extensions, trap tiebreak | Nov 28 checkpoint: 0 losses to weaker baselines, 1 loss in 48 to trained agents |
 | Nov 29 | `draw-aware.py`, `final.py` | Draw-aware practical move choice, danger scaling, opening book with trials | 0.674 vs 0.643 at the real clock (+0.031) |
 | Nov 30 | `opponent-model.py` | Nov 30 book, 1.85 s / 1.90 s clock, opponent model (count rule) | +0.011 ± 0.010 vs no opponent model, 900 paired games |
-| Nov 30 | `opponent-model-rate.py` = **submission** | Detector needs a 20% rate, not only 3 mistakes | spsa losses gone, 0 losses in 300 games |
+| Nov 30 | `opponent-model-rate.py` | Detector needs a 20% rate, not only 3 mistakes | spsa losses gone, 0 losses in 300 games |
+| Dec 1 | `final-clean.py` = **submission** | Unused code removed (1,236 → 968 lines), same play | 0 move differences in 144 games under a simulated clock |
 
 Each change after Nov 28 is a scripted edit in `training/patches/` (`draw_aware.py`, `book.py`, `timing.py`, `opponent_model.py`). The same edit is applied to the training agent and to the submission, and the script fails if its target code is not found.
 
@@ -123,6 +125,126 @@ Each change after Nov 28 is a scripted edit in `training/patches/` (`draw_aware.
 
 The depth-5 tree has a median of 82k nodes, smaller than a perfectly ordered tree without transpositions (about 127k), so move ordering is close to ideal.
 
+<a id="t2-classes"></a>
+### 2.3 Code structure: classes and methods (`agents/student_agent.py`, 968 lines)
+
+**Layout of the file:**
+1. Imports and the trained model (`WEIGHTS`, `CONTEMPT`, `NET`).
+2. The opening book (`BOOK`).
+3. Tuning constants (time margins, search limits, practical-play and opponent-model thresholds).
+4. The classes below, in the order the data flows: board → evaluation → search → book → agent.
+
+Players are 0 and 1 inside the file. A **state** is six 16-bit ints (S, M, L of player 0, then of player 1), with bit `r*4 + c` set when that piece is on the cell, covered or not.
+
+**Module-level helpers**
+
+| Name | What it does |
+|---|---|
+| `OutOfTime` | Exception raised inside the search when the time for the move is up; caught by `choose`, `forcing_win` and `practical`, which then keep their best result so far. |
+| `bits(mask)` | Splits a cell group into its single cells (cached), used to generate moves. |
+| `get_lines()`, `get_book()` | Build `Lines` and `Book` once per process and reuse them. |
+| `decode_net(text)` | Turns the base64 float16 `NET` string into the network's arrays (W1, b1, w2, b2). |
+
+**`Lines`: lookup tables for the 10 winning lines**
+
+| Method | What it does |
+|---|---|
+| `__init__` | For every one of the 65,536 cell groups, precomputes which lines it touches (`touch`), holds exactly 1 cell of (`one_piece`), is 2 short of (`two_short`), 1 short of (`one_short`), or fills (`full`). A line set is an int with bit i for line i, so "which lines does the player almost own" is one list lookup. |
+| `in_set(line_set)` | Returns the cells of each line in a line set (cached). |
+
+**`Board`: the rules on a state, plus what is fixed for the game (obstacle, piece counts)**
+
+| Method | What it does |
+|---|---|
+| `load(board, reserves)` | Converts the referee's numpy arrays into a state. Recomputes the obstacle tables when the obstacle changes, and records each player's piece totals (which size was removed). |
+| `set_obstacle(obstacle)` | Computes the open lines (`live`, those not through the obstacle) and `control`, the cells grouped by how many open lines pass through them. |
+| `view(state)` | For each player: visible pieces per size, all visible pieces, pieces gobbling an opponent piece, pieces covering one of their own. Pure bit operations. |
+| `hand(state, p)` | Pieces of each size still in p's hand (totals minus pieces on the board). |
+| `play(state, p, move)` | The state after a move `(src or 0, dest, size)`; returns a new tuple. |
+| `pins(covers_opp, opp_top)` | Our gobbling pieces that can't be lifted because the opponent piece underneath would complete a line. |
+| `moves(state, p, view)` | All legal placements and board moves, **without** moves that lift a pinned piece and reveal an opponent win (unless they block that line). |
+| `can_fill(...)` | Whether p can put a piece on the last cell of a line this turn: from the hand or from the board, big enough, not pinned. |
+| `threats(state, p, view)` | The cells where p completes a line right now. Non-empty means p, to move, wins. Used for win checks, extensions and the evaluation. |
+
+**`Evaluator`: how good a position is**
+
+| Method | What it does |
+|---|---|
+| `__init__(board, weights)` | Loads the 16 weights in `FEATURES` order, splits off tempo, and decides whether the 11 "extra" features need computing (they do for this model). |
+| `set_net(params)` | Attaches the `Network` and clears the cache. |
+| `evaluate(state, p, view)` | Cached score (200k entries per player; about 30–40% of leaves repeat). |
+| `score(state, p, view)` | The actual evaluation, in one pass: each feature as ours minus theirs, times its weight, plus tempo, plus the network's correction. |
+
+**`Network`: the learned correction (136 inputs → 32 ReLU → 1)**
+
+| Method | What it does |
+|---|---|
+| `__init__(W1, b1, w2, b2)` | Regroups the first layer into a 3,113 × 32 table: for each of the 12 "bytes" of a position (6 piece kinds × 2 board halves) and each byte value, the sum of the weight rows of its set bits, plus rows for hand counts, obstacle and bias. |
+| `score(state, p, board)` | Picks 19–20 rows, sums them, applies ReLU and the output layer. That is about 20 lookups instead of a 136 × 32 product. |
+
+**`Searcher`: alpha-beta and the practical move choice**
+
+| Method | What it does |
+|---|---|
+| `start_turn(game_ply, deadline, hard)` | Resets the per-move counters, sets the soft deadline and hard stop, ages the history table (÷4), and clears the transposition table near the 100-ply cap, where scores depend on the plies left. |
+| `forget()` | Clears the transposition table. |
+| `draw(p)` | Score of a draw from p's side: −contempt for us, so the agent prefers to play on. |
+| `saw(state, p)` | Records a position of the actual game, for repetition detection. |
+| `choose(state, p)` | **Entry point.** Plays a win in 1 if there is one. Otherwise iterative deepening from depth 1 until time runs out or a win/loss is proven, keeping 20% of the time back when practical play is on. Then, if practical play is on: `forcing_win`, else `practical`. |
+| `search(state, p, depth, alpha, beta, ply)` | Negamax alpha-beta (PVS) with:<ul><li>a time check at every node</li><li>ply cap → draw; immediate win check</li><li>repetition → draw</li><li>threat extension (+1 ply when the opponent threatens a line)</li><li>transposition-table cutoffs, move ordering</li><li>late move reductions</li><li>history update on cutoffs</li></ul> |
+| `search_child(...)` | The PVS step: a null-window search for every move after the first, and a full re-search only if it beats alpha. |
+| `score_without_moves(...)` | No safe move: a loss with board moves allowed (rule `ALLOW_MOVES`); otherwise pass or draw. |
+| `sort_moves(moves, first_move, opp_top)` | Orders moves: the TT/previous best first, then captures (onto an opponent piece) and history scores. |
+| `recall(...)`, `remember(...)` | Read and write the transposition table (depth, bound kind, score, best move). Win scores are stored relative to the node. The table is cleared at 200k entries per side. |
+| `winning_move(state, p, moves)` | A move that completes a line now, or None. |
+| `stalled()` | True when our last 4 search scores are no better than the 4 before: the game is heading for a draw. |
+| `open_lines(state, p)` | Open lines not blocked by the other side's larges, for each side (fortress / danger measure). |
+| `margin(state, p)` | How much worse than the best a practical move may score: depends on phase and stalling, is scaled by danger, and is 0 when we are worse. |
+| `forcing_win(state, p)` | Looks for our own threat chain of up to 5 moves the main search missed, using ⅓ of the remaining time. |
+| `vcf(state, p, depth, ply)` | "Victory by continuous forcing": a move after which every opponent reply loses to further threats, within `depth` threat moves (memoised). |
+| `loses(after, p, deep)` | Whether an opponent reply loses by force: within 2 plies, or (deep) by a threat chain. |
+| `ranked(state, p, depth)` | All moves scored by a shallow search, best first: how a 2-ply opponent sees them. |
+| `practical(state, p, best)` | Among the best move and up to 5 alternatives that stay within the margin, picks the one whose likely opponent replies most often lose. Drops moves that give the opponent a threat chain. |
+
+**`Book`: the opening book**
+
+| Method | What it does |
+|---|---|
+| `__init__(text)` | Parses the `BOOK` string (base-36 `key:move` entries, 10,918 of them) and builds byte tables for the 8 board symmetries. |
+| `symmetry(t, r, c)` | Where symmetry t (4 rotations, 4 reflections) sends a cell. |
+| `map(t, cells)` | The image of a cell group under symmetry t (2 lookups). |
+| `canonical(state, p, obstacle, totals)` | The smallest of the 8 images, plus side to move and piece totals = the book key; also returns which symmetry produced it. |
+| `lookup(...)` | The book move for this position, mapped back through the inverse symmetry, or None. |
+
+**`StudentAgent`: the entry point called by the referee**
+
+| Method | What it does |
+|---|---|
+| `__init__` | Builds `Board`, `Evaluator` (+ network), `Searcher` (contempt raised to 1.0) and the book, and initialises the opponent-model counters. About 0.03 s and 220 MB. |
+| `step(board, reserves, player, opponent)` | One move:<ol><li>set the 1.85 s / 1.90 s deadlines</li><li>load the state, record it for repetition</li><li>`observe` the opponent's last reply</li><li>decide `risky` (ply ≥ 28 and opponent not strong)</li><li>book move if there is a valid one, else `Searcher.choose`</li><li>record the score gain of the opponent's reply</li><li>store the predicted reply from the transposition table</li><li>return a `Move`</li></ol> |
+| `observe(state)` | Finds which reply the opponent actually played and whether it was a real choice: we weren't threatening a win, and it had ≥ 2 replies that don't lose at once. Only those replies are counted. |
+| `opponent_strong()` | True until the opponent has ≥ 3 mistakes (score gain ≥ 1.5) **and** they are ≥ 20% of our searched turns. |
+| `cell(bit)` | A single-bit cell → `(row, column)` for the returned `Move`. |
+
+**Final cleanup (Dec 1):** the file went from 1,236 to 968 lines by removing code that the submission never runs:
+- the pattern-table machinery (`PATTERNS`, `set_patterns`, `codes`, `pattern_score`, `get_spread`, pattern slots), which this model doesn't use;
+- training-only helpers (`features`, `side`, `net_inputs`, `encode_net`, `Book.entry`);
+- the old `trappiest`, unreachable since the opponent model switches practical play and traps together;
+- the deliberate-mistake mode (`second_choice`, `error_rate`, `rng`) and `set_style`;
+- the fortress term `FREE_LINES` (weight 0);
+- the unused `StudentAgent.evaluate`.
+
+The cleaned file was checked against the previous one under a simulated clock (identical search budgets): 144 games, about 5,500 moves, **0 differences**, including 49 turns with practical play on. It passes the validator (init 0.03 s, 222 MB).
+
+**Official grading command on the cleaned file:** 100-0-0 against random_agent, max step 1.86 s, 0 timeouts, illegal moves or exceptions.
+
+**Real-clock check of the cleaned file** (80 games: v1, sloppy, spsa1 and strong_ab, 20 each):
+- **Results:** 23-56-1, with 0 strikes, max move 1.92 s, peak memory 288 MB.
+- **Same as before:** on the 60 games paired with the Nov 30 run, both versions score 0.592.
+- **The one loss** (spsa1, a removed-S board, ply 35) was replayed 6 times with each file: all 12 replays were draws, so it was timing noise under load, not a change in play.
+
+The previous file is kept as `training/versions/opponent-model-rate.py`, the cleaned one as `training/versions/final-clean.py`.
+
 <a id="t3-evaluation"></a>
 ## 3. Evaluation
 
@@ -146,7 +268,7 @@ Score = Σ wᵢ · (featureᵢ(us) − featureᵢ(them)) + network(position). It
 | `hand_S` / `hand_M` / `hand_L` | Pieces in hand per size | 3.083 / 4.204 / −0.480 |
 | `pinned` | Our gobbling pieces that cannot move without uncovering an opponent line | −1.765 |
 | `tempo` | Side to move | 1.310 |
-| `FREE_LINES` (fortress term) | Tested Nov 29, made the agent weaker | 0 (off) |
+| `FREE_LINES` (fortress term) | Tested Nov 29, made the agent weaker | 0, removed from the final file |
 
 **Network (`NET` constant):**
 - **Inputs (136, one-hot):**
@@ -476,6 +598,59 @@ Validator (`validate_submission.py`): PASS, init 0.02 s, 200 MB after load.
   - trained agents under the count rule: spsa1 41/67, nn agents 11–17/68
   - under the submitted rate rule spsa1 and spsa2 drop to 4/50.
 
+<a id="t9-standins"></a>
+### 9.2 Stand-ins for other teams' agents (Dec 1)
+
+No public agent plays this course variant (4×4, 3 sizes, obstacle, one removed size, 4 in a row, 100-ply cap). The Gobblet projects on GitHub are for the 3×3 game or contain only the game logic. So two typical designs were written from scratch, independently of `student_agent.py`, as stand-ins for what other strong teams may submit (`training/results/booktest/opps/`).
+
+**Shared engine:** a board representation of their own (each cell is one int holding the owner of its S/M/L slots), with lines through the obstacle dropped.
+
+**Their evaluation**, the hand-written heuristic a strong team would write:
+- open lines scored by visible pieces: 1 / 5 / 30 for 1 / 2 / 3 pieces;
+- +8 for a 3-piece line whose 4th cell is a gobble-able opponent piece;
+- +2 per gobbled enemy piece;
+- +1.5 per large on the board;
+- +1 per centre cell held.
+
+**The two agents** (both use 1.80 s per move):
+
+| Stand-in | Design | Search size |
+|---|---|---|
+| `mcts_agent` | UCT (C = 1.2), one node expanded per iteration. Playouts: win if possible among 12 sampled moves, else a random move that doesn't reveal an opponent line; cut at 24 plies and scored by sigmoid(eval/15). Root shortcuts: plays a win in 1, avoids moves that allow a win in 1. Final move = most-visited child | about 1,000–3,000 playouts per move |
+| `strong_ab_agent` | Iterative-deepening negamax alpha-beta, transposition table (300k entries), TT move + history ordering, immediate win/loss check at every node. No training, book, repetition handling or extensions | depth 5–6, about 430k nodes per move on an idle core |
+
+**Results** (official referee, real clock, sandboxed, the same 48 setups × 2 seats as every other test, 100 games each):
+
+| Opponent | W-D-L (pts) | as P1 | as P2 | removed S | M | L | Mean game length |
+|---|---|---|---|---|---|---|---|
+| mcts_agent | **85-15-0 (0.925)** | 40-10-0 | 45-5-0 | 31-3-0 | 24-10-0 | 30-2-0 | 45 plies |
+| strong_ab_agent | **58-42-0 (0.790)** | 26-24-0 | 32-18-0 | 13-21-0 | 17-17-0 | 28-4-0 | 70 plies |
+| **Total** | **143-57-0 (0.858)** | | | | | | |
+
+**Safety:**
+- Our agent: 0 strikes, 0 forfeits, median move 1.850 s, max 1.916 s, peak memory 290 MB.
+- Stand-ins: 0 strikes, peak memory 134 MB (MCTS) and 86 MB (alpha-beta).
+
+**Our search:** median depth 5–6 (5,342 searched moves, about 280k nodes per move). Risky play switched on in 43/100 games against alpha-beta and 27/100 against MCTS, since most MCTS games were won before ply 28.
+
+**Reading:**
+- **MCTS:** loses fast (45 plies on average) to short forced wins that random-ish playouts don't see.
+- **Strong alpha-beta:** searches as deep as ours, yet scores no wins. Our margin comes from the trained evaluation, threat extensions and draw-aware play, not from depth.
+- **Draws:** as against v1, they are mostly fortress draws on removed-S/M boards, while removed-L boards are 28-4-0. We score more against this stand-in than against our own v1 (0.79 vs 0.665).
+
+**Calibration** (stand-in's view, real clock, 20 games per pairing):
+
+| Stand-in | vs greedy | vs shallow | vs v1 | Total |
+|---|---|---|---|---|
+| strong_ab_agent | 19-1-0 (0.975) | 3-16-1 (0.550) | 1-15-4 (0.425) | 23-32-5 (0.650) |
+| mcts_agent | 7-13-0 (0.675) | 0-9-11 (0.225) | 0-8-12 (0.200) | 7-30-23 (0.367) |
+
+- **MCTS vs strong alpha-beta:** 0-8-12. Both stand-ins: 0 strikes, max move 1.86 s.
+- **The alpha-beta stand-in** is about as strong as v1, slightly weaker: it beats greedy, edges shallow, and loses 4 removed-L games to v1. It represents a solid "typical good team".
+- **The MCTS stand-in** is clearly the weakest: it can't even beat greedy reliably (13 draws in 20). Pure MCTS with light playouts is poorly suited to this tactical, draw-heavy game.
+- **Strength order:** our agent ≫ strong_ab ≈ v1 > shallow ≫ MCTS > greedy.
+- **Limit of this test:** these stand-ins show typical designs, not the best a class team could build. A team with a tuned evaluation or a faster engine would score closer to the trained test agents (about 0.5 against us).
+
 <a id="t10-negative"></a>
 ## 10. Negative results and rejected ideas
 
@@ -493,18 +668,20 @@ Validator (`validate_submission.py`): PASS, init 0.02 s, 200 MB after load.
 | Opponent top-3 pruning | Not built. With branching about 4, pruning to 3 replies at opponent nodes gains under 1 ply, and misses the "second-best" replies strong agents often choose |
 | Replacing the base model with spsa1/spsa2 | Not done before the deadline. The trained agents are within error of each other (1100 vs 1104 Elo) |
 
-**Open problem:** removed-S/M games against competent opponents end in fortress draws, which caps the score at about 0.5 against them. Wins come from removed-L boards and from opponents who make mistakes.
+**Open problem:** removed-S/M games against competent opponents mostly end in fortress draws. That caps the score at about 0.5 against agents of our own strength and at about 0.67–0.79 against v1 or a strong untrained alpha-beta. Wins come from removed-L boards and from opponents who make mistakes.
 
 <a id="t11-files"></a>
 ## 11. Files
 
 | Path | What |
 |---|---|
-| `agents/student_agent.py` | Submission (= `training/versions/opponent-model-rate.py`) |
+| `agents/student_agent.py` | Submission (= `training/versions/final-clean.py`, same play as `opponent-model-rate.py`) |
 | `agents/README.md`, `training/README.md` | Longer write-ups of the engine and training ground |
 | `training/core_agent.py`, `jobs.py`, `league.py`, `db.py` | Training agent, jobs, league, Elo |
 | `training/patches/*.py` | Scripted changes: draw_aware, book, timing, opponent_model |
 | `training/book.py`, `openings.py` | Opening book builder and opening research |
 | `training/booktest.py`, `pool.py`, `milestone.py` | Real-clock test harnesses |
+| `training/results/booktest/opps/mcts_agent.py`, `strong_ab_agent.py` | Stand-in classmate agents, built from `engine_src.py` + `mcts_body.py` / `ab_body.py` (not tracked) |
+| `training/results/booktest/report_dec1.py` | Tables of the Dec 1 stand-in tests |
 | `training/results/booktest/REPORT.md`, `REPORT_rate.md` | Raw Nov 30 tables (not tracked in git) |
 | `training/results/ground.db` | All training games, agents and progress (not tracked) |
