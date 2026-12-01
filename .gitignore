@@ -27,3 +27,21 @@
 !/agents/student_agent.py
 
 !/game_rules.txt
+
+# The training ground (not submitted). Its results stay local.
+!/training/
+/training/results/
+/training/__pycache__/
+
+# Our own agents: the baselines, the trained candidates and their notes. agents/__init__.py imports
+# them, so a clone without these files would not start.
+!/agents/README.md
+!/agents/v1_agent.py
+!/agents/sloppy_agent.py
+!/agents/shallow_agent.py
+!/agents/spsa1_agent.py
+!/agents/spsa2_agent.py
+!/agents/nn_spsa_agent.py
+!/agents/grad_agent.py
+!/agents/nn_grad_agent.py
+!/Makefile
