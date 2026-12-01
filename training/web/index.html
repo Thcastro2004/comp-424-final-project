@@ -1,0 +1,655 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Goblet training ground</title>
+<style>
+:root {
+  color-scheme: light;
+  --surface-0: #f4f3ef; --surface-1: #fcfcfb; --surface-2: #f0efea;
+  --text-primary: #0b0b0b; --text-secondary: #52514e; --muted: #898781;
+  --grid: #e1e0d9; --border: rgba(11,11,11,0.10);
+  --series-1: #2a78d6; --series-2: #eb6834; --series-3: #1baf7a; --series-4: #eda100; --series-5: #8a5cd6; --series-6: #d6487e;
+  --neutral: #898781;
+  --good: #0ca30c; --warning: #fab219; --critical: #d03b3b; --good-text: #006300;
+  --accent: #2a78d6;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --surface-0: #121211; --surface-1: #1a1a19; --surface-2: #232321;
+    --text-primary: #f0efec; --text-secondary: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --border: rgba(255,255,255,0.10);
+    --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70; --series-4: #c98500; --series-5: #9a6fe3; --series-6: #e05a8d;
+    --good-text: #0ca30c; --accent: #3987e5;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface-0); color: var(--text-primary);
+       font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { display: flex; align-items: center; gap: 16px; padding: 14px 24px; background: var(--surface-1);
+         border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5; }
+header h1 { font-size: 17px; margin: 0; font-weight: 650; }
+header .meta { color: var(--text-secondary); font-size: 13px; }
+header .spacer { flex: 1; }
+main { max-width: 1320px; margin: 0 auto; padding: 20px 24px 60px; display: grid; gap: 20px; }
+section { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; }
+section > h2 { font-size: 15px; margin: 0 0 4px; font-weight: 650; }
+section > p.sub { margin: 0 0 12px; color: var(--text-secondary); font-size: 13px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+@media (max-width: 1000px) { .two { grid-template-columns: 1fr; } }
+button { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 6px; cursor: pointer;
+         border: 1px solid var(--border); background: var(--surface-2); color: var(--text-primary); }
+button:hover { border-color: var(--muted); }
+button.primary { background: var(--accent); color: #fff; border-color: transparent; }
+button.danger { color: var(--critical); }
+button:disabled { opacity: .5; cursor: default; }
+input, select { font: inherit; font-size: 13px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border);
+                background: var(--surface-1); color: var(--text-primary); }
+input[type=number] { width: 78px; }
+.jobs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+@media (max-width: 1100px) { .jobs { grid-template-columns: repeat(2, 1fr); } }
+.job { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background: var(--surface-0);
+       display: flex; flex-direction: column; gap: 6px; }
+.job .top { display: flex; justify-content: space-between; align-items: center; }
+.job .name { font-weight: 650; }
+.job .what { color: var(--text-secondary); font-size: 12px; }
+.job .info { font-size: 12px; min-height: 32px; font-variant-numeric: tabular-nums; }
+.job .opts { display: none; flex-wrap: wrap; gap: 4px 8px; font-size: 12px; color: var(--text-secondary); }
+.job .opts.open { display: flex; }
+.job .opts label { display: flex; align-items: center; gap: 4px; }
+.job .row { display: flex; gap: 6px; }
+.pill { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-secondary); }
+.pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--neutral); }
+.pill.running::before { background: var(--good); }
+.pill.crashed::before { background: var(--critical); }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th { text-align: left; font-weight: 600; font-size: 12px; color: var(--text-secondary);
+     border-bottom: 1px solid var(--grid); padding: 6px 8px; white-space: nowrap; }
+td { padding: 5px 8px; border-bottom: 1px solid var(--grid); font-size: 13px; vertical-align: top; }
+td.num, th.num { text-align: right; }
+tr.click { cursor: pointer; }
+tr.click:hover td { background: var(--surface-2); }
+tr.sel td { background: var(--surface-2); }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+.muted { color: var(--muted); }
+.sec { color: var(--text-secondary); }
+.toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; font-size: 13px; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin: 2px 0 6px; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend i { display: inline-block; width: 14px; height: 2px; border-radius: 1px; }
+.legend i.dash { background: repeating-linear-gradient(90deg, var(--neutral) 0 4px, transparent 4px 7px) !important; }
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+       border-radius: 6px; padding: 6px 9px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.12);
+       white-space: nowrap; display: none; z-index: 3; }
+.tip b { font-weight: 600; }
+.empty { color: var(--muted); font-size: 13px; padding: 20px 0; text-align: center; }
+.weights { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.weight { border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; background: var(--surface-0); }
+.weight .k { font-size: 11px; color: var(--text-secondary); }
+.weight .v { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.weight .d { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.weight svg { display: block; width: 100%; height: 26px; margin-top: 2px; }
+.logs { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; max-height: 360px; overflow: auto;
+        background: var(--surface-0); border-radius: 6px; padding: 8px 10px; border: 1px solid var(--border); }
+.logs div { white-space: pre-wrap; }
+.logs .t { color: var(--muted); }
+.logs .j { color: var(--text-secondary); font-weight: 600; }
+.lvl { font-weight: 700; }
+.lvl.warning { color: var(--text-primary); }
+.lvl.warning::before { content: "⚠ "; color: var(--warning); }
+.lvl.error::before { content: "✖ "; color: var(--critical); }
+.stats { display: flex; gap: 24px; flex-wrap: wrap; margin-bottom: 10px; }
+.stat .k { font-size: 12px; color: var(--text-secondary); }
+.stat .v { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.detail { margin-top: 12px; border-top: 1px solid var(--grid); padding-top: 12px; }
+.flag-warn::before { content: "⚠ "; color: var(--warning); }
+.toast { position: fixed; bottom: 18px; right: 18px; background: var(--surface-1); border: 1px solid var(--border);
+         border-radius: 8px; padding: 10px 14px; font-size: 13px; box-shadow: 0 6px 20px rgba(0,0,0,.15);
+         display: none; max-width: 420px; z-index: 10; }
+.modal-back { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; z-index: 20;
+               align-items: flex-start; justify-content: center; padding: 40px 16px; overflow: auto; }
+.modal-back.open { display: flex; }
+.modal { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; width: min(1080px, 100%);
+         padding: 18px 22px 24px; box-shadow: 0 20px 60px rgba(0,0,0,.35); }
+.modal h3 { font-size: 13px; margin: 18px 0 6px; color: var(--text-secondary); font-weight: 650; text-transform: uppercase; letter-spacing: .03em; }
+.modal .head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.modal .head .title { font-size: 19px; font-weight: 700; }
+.modal p { margin: 4px 0; }
+a.agent { color: inherit; text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 2px; cursor: pointer; }
+a.agent:hover { text-decoration-color: var(--text-primary); }
+.chain { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
+.chain .arrow { color: var(--muted); }
+.bar { position: relative; height: 10px; background: var(--surface-2); border-radius: 3px; min-width: 120px; }
+.bar i { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: var(--series-1); }
+.bar .mid { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--muted); }
+code { font: 12px ui-monospace, Menlo, monospace; background: var(--surface-2); padding: 1px 4px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Goblet training ground</h1>
+  <span class="meta" id="meta">loading…</span>
+  <span class="spacer"></span>
+  <a href="/testing" style="color: var(--accent); font-size: 13px;">Testing arena →</a>
+  <a href="/openings" style="color: var(--accent); font-size: 13px;">Opening explorer →</a>
+  <button class="primary" onclick="jobAction('start','all')">Start all</button>
+  <button class="danger" onclick="jobAction('stop','all')">Stop all</button>
+</header>
+<main>
+
+<section>
+  <h2>Jobs</h2>
+  <p class="sub">Each job runs in the background with its share of the cores. Stop finishes the game pairs being
+    played, then exits; starting again resumes. Options apply the next time a job starts.</p>
+  <div class="jobs" id="jobs"></div>
+</section>
+
+<section>
+  <h2>Best Elo of each method over time</h2>
+  <p class="sub">Fast pool (training budget). v1 is fixed at 1000. Each point is the best agent of the method
+    with at least 50 games at that moment. Snapshots every 10 minutes.</p>
+  <div class="legend" id="elo-legend"></div>
+  <div class="chart" id="elo-chart"></div>
+</section>
+
+<section>
+  <h2>Leaderboard</h2>
+  <div class="toolbar">
+    <label>Pool <select id="lb-pool" onchange="loadLeaderboard()">
+      <option value="fast">fast (training budget)</option><option value="real">real (2 s clock)</option></select></label>
+    <label>Method <select id="lb-method" onchange="renderLeaderboard()">
+      <option value="">all</option><option>spsa</option><option>evolution</option><option>gradient</option>
+      <option>nn-spsa</option><option>nn-grad</option><option>oracle</option><option>league</option><option>anchor</option></select></label>
+    <label><input type="checkbox" id="lb-all" onchange="loadLeaderboard()"> show retired agents</label>
+    <span class="muted" id="lb-count"></span>
+  </div>
+  <div style="overflow:auto; max-height: 560px;"><table id="lb"></table></div>
+</section>
+
+<div class="two">
+<section>
+  <h2>SPSA</h2>
+  <p class="sub">One set of weights that drifts toward what wins. Each card: current value, change since the
+    start, and its path over the pairs played.</p>
+  <div class="stats" id="spsa-stats"></div>
+  <div class="weights" id="spsa-weights"></div>
+</section>
+<section>
+  <h2>Evolution</h2>
+  <p class="sub">Every dot is one member of a generation, rated on that generation's games. Filled dots are the
+    survivors that breed the next one.</p>
+  <div class="legend" id="evo-legend"></div>
+  <div class="chart" id="evo-chart"></div>
+  <div id="evo-table"></div>
+</section>
+</div>
+
+<div class="two">
+<section>
+  <h2>Gradient descent</h2>
+  <p class="sub">Positions from its own games, fitted so that the evaluation predicts the result. Lower
+    validation loss is better; the dashed line is what guessing the average result gives.</p>
+  <div class="stats" id="grad-stats"></div>
+  <div class="legend" id="grad-legend"></div>
+  <div class="chart" id="grad-chart"></div>
+  <div class="weights" id="grad-weights" style="margin-top:12px"></div>
+</section>
+<section>
+  <h2>Real-time tests (2 s per move)</h2>
+  <p class="sub">The leaders, v1 and the oracle (10 s per move) on the real clock. A strike or a move slower than
+    1.9 s is flagged.</p>
+  <div id="rt"></div>
+</section>
+</div>
+
+<section>
+  <h2>Logs</h2>
+  <div class="toolbar">
+    <label>Job <select id="log-job" onchange="loadLogs()"><option value="">all</option>
+      <option>arena</option><option>spsa</option><option>evolve</option><option>gradient</option><option>realtime</option></select></label>
+    <span class="muted">newest first</span>
+  </div>
+  <div class="logs" id="logs"></div>
+</section>
+
+<section>
+  <h2>Recent games</h2>
+  <div class="toolbar">
+    <label>Player <input id="gf-player" placeholder="e.g. grad-0006 or spsa" list="gf-agents" oninput="gamesSoon()"></label>
+    <label>vs <input id="gf-vs" placeholder="e.g. v1" list="gf-agents" oninput="gamesSoon()"></label>
+    <datalist id="gf-agents"></datalist>
+    <label>Result <select id="gf-result" onchange="loadGames()"><option value="">any</option>
+      <option value="win">player won</option><option value="loss">player lost</option><option value="draw">draw</option>
+      <option value="decisive">decisive</option><option value="p1">P1 won</option><option value="p2">P2 won</option></select></label>
+    <label>Pool <select id="gf-pool" onchange="loadGames()"><option value="">all</option><option>fast</option><option>real</option></select></label>
+    <label>Job <select id="gf-job" onchange="loadGames()"><option value="">all</option>
+      <option>arena</option><option>evolve</option><option>gradient</option><option>realtime</option></select></label>
+    <label>How <select id="gf-reason" onchange="loadGames()"><option value="">all</option>
+      <option value="line">line</option><option value="ply_cap">ply cap</option><option value="revealed">revealed</option></select></label>
+    <label>Show <select id="gf-limit" onchange="loadGames()"><option>60</option><option>200</option><option>500</option></select></label>
+    <button onclick="clearGameFilters()">clear</button>
+    <span class="muted" id="gf-summary"></span>
+  </div>
+  <div style="overflow:auto; max-height: 480px;"><table id="games"></table></div>
+</section>
+
+</main>
+<div class="toast" id="toast"></div>
+<div class="modal-back" id="modal-back" onclick="if (event.target === this) closeAgent()"><div class="modal" id="modal"></div></div>
+<script>
+const METHOD_COLOR = {spsa: 'var(--series-1)', evolution: 'var(--series-2)', gradient: 'var(--series-3)',
+                      oracle: 'var(--series-4)', 'nn-spsa': 'var(--series-5)', 'nn-grad': 'var(--series-6)'};
+const METHOD_ORDER = ['spsa', 'evolution', 'gradient', 'nn-spsa', 'nn-grad', 'oracle'];
+const JOB_TEXT = {
+  arena: 'Rates every agent: plays pairs between them all, and picks the oracle.',
+  spsa: 'Tunes 15 weights + contempt by small steps.',
+  evolve: 'Population of 10: round robin, keep 3, breed.',
+  gradient: 'Learns weights + a pattern table from positions.',
+  realtime: 'Best of each method vs v1 on the real 2 s clock.',
+  'nn-spsa': 'A neural network learns to correct the best SPSA agent.',
+  'nn-grad': 'A neural network learns to correct the best gradient agent.',
+};
+const colorOf = m => METHOD_COLOR[m] || 'var(--neutral)';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt = (x, d = 0) => x == null ? '–' : Number(x).toFixed(d);
+const ago = t => { if (!t) return '–'; const s = Date.now() / 1000 - t;
+  return s < 90 ? `${s.toFixed(0)} s ago` : s < 5400 ? `${(s / 60).toFixed(0)} min ago` : `${(s / 3600).toFixed(1)} h ago`; };
+async function api(path, body) {
+  const r = await fetch(path, body ? {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                      body: JSON.stringify(body)} : {});
+  return r.json();
+}
+function toast(text) { const t = $('toast'); t.textContent = text; t.style.display = 'block';
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = 'none', 5000); }
+
+// ------------------------------------------------------------------ jobs
+let STATE = null;
+const openOpts = new Set();
+function renderJobs() {
+  const box = $('jobs');
+  const existing = {};
+  box.querySelectorAll('input[data-opt]').forEach(i => existing[i.dataset.job + i.dataset.opt] =
+    i.type === 'checkbox' ? i.checked : i.value);
+  box.innerHTML = Object.entries(STATE.jobs).map(([name, j]) => {
+    const st = j.running ? 'running' : j.status === 'crashed' ? 'crashed' : 'stopped';
+    const label = j.running ? 'running' : j.status === 'crashed' ? 'crashed' : j.status === 'never run' ? 'never run' : 'stopped';
+    const opts = Object.entries(STATE.options[name] || {}).map(([o, kind]) => {
+      const key = name + o, v = existing[key];
+      return kind === 'bool'
+        ? `<label><input type="checkbox" data-job="${name}" data-opt="${o}" ${v ? 'checked' : ''}> ${o}</label>`
+        : `<label>${o} <input type="number" step="any" data-job="${name}" data-opt="${o}" value="${esc(v ?? '')}" placeholder="${esc(j.args[o.replace(/-/g, '_')] ?? '')}"></label>`;
+    }).join('');
+    return `<div class="job"><div class="top"><span class="name">${name}</span>
+      <span class="pill ${st}">${label}</span></div>
+      <div class="what">${JOB_TEXT[name]}</div>
+      <div class="info">${esc(j.info || (j.running ? 'starting…' : ''))}<br>
+        <span class="muted">${j.heartbeat ? 'heartbeat ' + ago(j.heartbeat) : ''}</span></div>
+      <div class="row">${j.running
+        ? `<button class="danger" onclick="jobAction('stop','${name}')">Stop</button>`
+        : `<button class="primary" onclick="jobAction('start','${name}')">Start</button>`}
+        <button onclick="toggleOpts('${name}')">Options</button></div>
+      <div class="opts ${openOpts.has(name) ? 'open' : ''}" id="opts-${name}">${opts}</div></div>`;
+  }).join('');
+}
+function toggleOpts(name) { openOpts.has(name) ? openOpts.delete(name) : openOpts.add(name);
+  $('opts-' + name).classList.toggle('open'); }
+async function jobAction(action, job) {
+  const names = job === 'all' ? Object.keys(STATE.jobs) : [job];
+  const messages = [];
+  for (const name of names) {
+    const options = {};
+    document.querySelectorAll(`input[data-job="${name}"]`).forEach(i => {
+      if (i.type === 'checkbox') { if (i.checked) options[i.dataset.opt] = true; }
+      else if (i.value !== '') options[i.dataset.opt] = i.value;
+    });
+    const r = await api('/api/job', {action, job: name, options});
+    messages.push(...(r.messages || [r.error]));
+  }
+  toast(messages.join(' · '));
+  setTimeout(loadState, 1200);
+}
+async function loadState() {
+  STATE = await api('/api/state');
+  const g = STATE.games;
+  $('meta').textContent = `${STATE.agents} agents · ${(g.fast || 0).toLocaleString()} fast games · ` +
+    `${(g.real || 0).toLocaleString()} real-time games · last game ${ago(STATE.last_game)}`;
+  renderJobs();
+}
+
+// ------------------------------------------------------------------ charts
+function niceTicks(lo, hi, n = 5) {
+  if (lo === hi) { lo -= 1; hi += 1; }
+  const span = hi - lo, step0 = Math.pow(10, Math.floor(Math.log10(span / n)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * step0).find(s => span / s <= n) || step0 * 10;
+  const ticks = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) ticks.push(+v.toFixed(10));
+  return ticks;
+}
+// series: [{name, color, dash, points: [[x, y, extra]]}]; opts: {xLabel, yFmt, xFmt, height, ref}
+function lineChart(el, series, opts = {}) {
+  const W = el.clientWidth || 600, H = opts.height || 240, m = {l: 48, r: 16, t: 10, b: 28};
+  const all = series.flatMap(s => s.points);
+  if (!all.length) { el.innerHTML = `<div class="empty">${opts.empty || 'No data yet.'}</div>`; return; }
+  let xs = all.map(p => p[0]), ys = all.map(p => p[1]);
+  if (opts.ref != null) ys.push(opts.ref);
+  let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  if (x0 === x1) x1 = x0 + 1;
+  const pad = (y1 - y0) * 0.08 || 1; y0 -= pad; y1 += pad;
+  const X = x => m.l + (x - x0) / (x1 - x0) * (W - m.l - m.r), Y = y => H - m.b - (y - y0) / (y1 - y0) * (H - m.t - m.b);
+  const yFmt = opts.yFmt || (v => fmt(v)), xFmt = opts.xFmt || (v => fmt(v));
+  let svg = `<svg viewBox="0 0 ${W} ${H}" height="${H}">`;
+  for (const t of niceTicks(y0, y1)) svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--grid)" stroke-width="1"/>
+    <text x="${m.l - 6}" y="${Y(t) + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${yFmt(t)}</text>`;
+  for (const t of niceTicks(x0, x1, 6)) svg += `<text x="${X(t)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--muted)">${xFmt(t)}</text>`;
+  if (opts.ref != null) svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(opts.ref)}" y2="${Y(opts.ref)}" stroke="var(--neutral)" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+  for (const s of series) {
+    if (!s.points.length) continue;
+    const d = s.points.map((p, i) => `${i ? 'L' : 'M'}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
+    svg += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" ${s.dash ? 'stroke-dasharray="5 4"' : ''}/>`;
+    const last = s.points[s.points.length - 1];
+    svg += `<circle cx="${X(last[0])}" cy="${Y(last[1])}" r="4" fill="${s.color}" stroke="var(--surface-1)" stroke-width="2"/>`;
+  }
+  svg += `<line id="xh" y1="${m.t}" y2="${H - m.b}" stroke="var(--muted)" stroke-width="1" visibility="hidden"/>
+    <rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}" fill="transparent" class="hit"/></svg><div class="tip"></div>`;
+  el.innerHTML = svg;
+  const hit = el.querySelector('.hit'), xh = el.querySelector('#xh'), tip = el.querySelector('.tip');
+  hit.addEventListener('mousemove', ev => {
+    const box = el.querySelector('svg').getBoundingClientRect();
+    const px = (ev.clientX - box.left) * W / box.width;
+    const xv = x0 + (px - m.l) / (W - m.l - m.r) * (x1 - x0);
+    let rows = [], nearestX = null;
+    for (const s of series) {
+      if (!s.points.length) continue;
+      const p = s.points.reduce((a, b) => Math.abs(b[0] - xv) < Math.abs(a[0] - xv) ? b : a);
+      if (nearestX == null || Math.abs(p[0] - xv) < Math.abs(nearestX - xv)) nearestX = p[0];
+      rows.push(`<div><span class="dot" style="background:${s.color}"></span>${esc(s.name)}: <b>${yFmt(p[1])}</b>${p[2] ? ' <span class="muted">' + esc(p[2]) + '</span>' : ''}</div>`);
+    }
+    xh.setAttribute('x1', X(nearestX)); xh.setAttribute('x2', X(nearestX)); xh.setAttribute('visibility', 'visible');
+    tip.innerHTML = `<div class="muted">${esc(opts.xLabel || '')} ${xFmt(nearestX)}</div>` + rows.join('');
+    tip.style.display = 'block';
+    const left = (X(nearestX) / W) * box.width;
+    tip.style.left = Math.min(left + 12, box.width - tip.offsetWidth - 4) + 'px'; tip.style.top = '8px';
+  });
+  hit.addEventListener('mouseleave', () => { tip.style.display = 'none'; xh.setAttribute('visibility', 'hidden'); });
+}
+function sparkline(points, color) {
+  if (points.length < 2) return '<svg></svg>';
+  const W = 140, H = 26, xs = points.map(p => p[0]), ys = points.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const X = x => 2 + (x - x0) / ((x1 - x0) || 1) * (W - 4), Y = y => H - 3 - (y - y0) / ((y1 - y0) || 1) * (H - 6);
+  const d = points.map((p, i) => `${i ? 'L' : 'M'}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><path d="${d}" fill="none" stroke="${color}" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function legend(el, items) {
+  el.innerHTML = items.map(i => `<span><i class="${i.dash ? 'dash' : ''}" style="background:${i.color}"></i>${esc(i.name)}</span>`).join('');
+}
+
+// ------------------------------------------------------------------ Elo history
+async function loadEloHistory() {
+  const rows = await api('/api/elo_history?pool=fast');
+  if (!rows.length) { lineChart($('elo-chart'), [], {empty: 'No rating snapshots yet: the arena writes one every 10 minutes.'}); legend($('elo-legend'), []); return; }
+  const t0 = rows[0].t;
+  const series = METHOD_ORDER.map(m => ({name: m, color: colorOf(m),
+    points: rows.filter(r => r.best[m]).map(r => [(r.t - t0) / 3600, r.best[m][0], r.best[m][1]])}))
+    .filter(s => s.points.length);
+  legend($('elo-legend'), [...series, {name: 'v1 (1000)', color: 'var(--neutral)', dash: true}]);
+  lineChart($('elo-chart'), series, {ref: 1000, xLabel: 'hours since start:', xFmt: v => fmt(v, 1), yFmt: v => fmt(v)});
+}
+
+// ------------------------------------------------------------------ leaderboard
+let LB = [];
+async function loadLeaderboard() {
+  LB = await api(`/api/leaderboard?pool=${$('lb-pool').value}&all=${$('lb-all').checked ? 1 : 0}`);
+  renderLeaderboard();
+}
+function budget(a) { return a.nodes ? `${(a.nodes / 1000).toFixed(0)}k nodes` : a.movetime ? `${a.movetime} s` : '2 s clock'; }
+function renderLeaderboard() {
+  const method = $('lb-method').value;
+  const rows = LB.filter(a => !method || a.method === method);
+  $('lb-count').textContent = `${rows.length} agents`;
+  $('lb').innerHTML = `<tr><th class="num">#</th><th>Agent</th><th>Method</th><th>Status</th><th class="num">Elo</th>
+    <th class="num">±95%</th><th class="num">Games</th><th class="num">W / D / L</th><th class="num">Score</th>
+    <th>Budget</th><th>Parent</th><th>Note</th></tr>` + rows.map((a, i) => `
+    <tr class="click" onclick="openAgent('${esc(a.id)}')">
+      <td class="num muted">${a.elo == null ? '' : i + 1}</td><td><b>${esc(a.id)}</b></td>
+      <td><span class="dot" style="background:${colorOf(a.method)}"></span>${esc(a.method)}</td>
+      <td class="sec">${esc(a.status)}</td>
+      <td class="num">${a.games < 50 ? `<span class="muted" title="fewer than 50 games: not reliable yet">${fmt(a.elo)}?</span>` : `<b>${fmt(a.elo)}</b>`}</td><td class="num muted">${a.se == null ? '' : '±' + fmt(1.96 * a.se)}</td>
+      <td class="num">${a.games}</td><td class="num sec">${a.wins} / ${a.draws} / ${a.losses}</td>
+      <td class="num">${a.score == null ? '–' : (100 * a.score).toFixed(1) + '%'}</td>
+      <td class="sec">${budget(a)}</td><td class="sec">${a.parent ? linkAll(a.parent) : ''}</td><td class="sec">${esc(a.note || '')}</td></tr>`).join('');
+}
+function weightCards(weights, base, history, color) {
+  return Object.entries(weights).map(([k, v]) => {
+    const d = base && base[k] != null ? v - base[k] : null;
+    return `<div class="weight"><div class="k">${esc(k)}</div><div class="v">${fmt(v, 2)}</div>
+      ${d != null ? `<div class="d">${d >= 0 ? '+' : ''}${fmt(d, 2)} since start</div>` : ''}
+      ${history ? sparkline(history.map(h => [h[0], h[1][k]]).filter(p => p[1] != null), color) : ''}</div>`;
+  }).join('');
+}
+const FEATURE_TEXT = {
+  visible: 'each of our pieces on top', line_1: 'lines with one of ours, none of theirs',
+  line_2: 'lines two short of winning, unblocked', threat_open: 'one short, last square empty',
+  threat_cover: 'one short, last square coverable', multi_threat: 'two or more threats at once',
+  large_top: 'larges on the board (never covered)', control: 'open lines through our visible squares',
+  large_control: 'the same, larges only', gobbled: 'opponent pieces we cover', self_covered: 'our pieces we cover',
+  hand_S: 'smalls in hand', hand_M: 'mediums in hand', hand_L: 'larges in hand',
+  pinned: 'pieces that cannot leave (would reveal a line)', tempo: 'being the side to move',
+  contempt: 'how much a draw is worth less than 0 (>0: plays for wins)',
+};
+const link = id => `<a class="agent" onclick="openAgent('${esc(id)}');return false" href="#">${esc(id)}</a>`;
+const linkAll = text => String(text).split(' x ').map(link).join(' × ');
+function closeAgent() { $('modal-back').classList.remove('open'); }
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAgent(); });
+async function openAgent(id) {
+  const a = await api('/api/agent?id=' + encodeURIComponent(id));
+  if (!a) return;
+  const m = a.model || {}, d = a.defaults, r = a.rating;
+  const values = {...d.weights, ...(m.weights || {}), contempt: (m.style || {}).contempt ?? d.style.contempt};
+  const base = {...d.weights, contempt: d.style.contempt};
+  const custom = Object.keys(m.weights || {}).length || (m.style || {}).contempt != null;
+  const span = Math.max(1, ...Object.keys(values).map(k => Math.abs(values[k] - base[k])));
+  const weightRows = Object.keys(values).map(k => {
+    const diff = values[k] - base[k], w = Math.min(50, Math.abs(diff) / span * 50);
+    return `<tr><td><b>${k}</b><div class="muted" style="font-size:12px">${FEATURE_TEXT[k] || ''}</div></td>
+      <td class="num"><b>${fmt(values[k], 2)}</b></td><td class="num muted">${fmt(base[k], 2)}</td>
+      <td class="num">${Math.abs(diff) < 0.005 ? '<span class="muted">same</span>' : (diff > 0 ? '+' : '') + fmt(diff, 2)}</td>
+      <td><div class="bar"><span class="mid"></span>${Math.abs(diff) < 0.005 ? '' : `<i style="${diff > 0 ? 'left:50%' : 'right:50%'};width:${w}%"></i>`}</div></td></tr>`;
+  }).join('');
+  const style = m.style || {};
+  const styleText = Object.entries(style).filter(([k]) => k !== 'contempt' && k !== 'seed').map(([k, v]) => `${k} ${v}`).join(', ');
+  let made = `<p>${esc(a.explain)}</p>`;
+  const t = a.training;
+  if (t && t.kind === 'spsa') made += `<p>Snapshot after <b>${t.pairs.toLocaleString()}</b> SPSA pairs.</p>`;
+  if (t && t.kind === 'evolution') made += `<p>Born in generation <b>${t.born}</b>.</p>` + (t.rounds.length
+    ? `<table><tr><th>Generation</th><th class="num">Rank</th><th class="num">Elo in generation</th><th class="num">Score</th><th>Result</th></tr>` +
+      t.rounds.map(x => `<tr><td>${x.generation}</td><td class="num">${x.rank} / ${x.of}</td><td class="num">${fmt(x.elo)} ±${fmt(1.96 * x.se)}</td>
+        <td class="num">${(100 * x.score).toFixed(1)}%</td><td>${x.kept ? 'kept, breeds the next generation' : '<span class="muted">not kept</span>'}</td></tr>`).join('') + '</table>'
+    : '<p class="muted">Its generation has not finished yet.</p>');
+  if (t && t.kind === 'gradient' && t.fit) { const f = t.fit;
+    made += `<p>Iteration <b>${f.iteration}</b>: fitted on <b>${f.positions.toLocaleString()}</b> positions
+      (${f.new_positions.toLocaleString()} new${f.searched != null ? `, ${(100 * f.searched).toFixed(0)}% labelled with a search score at ${(100 * f.lam).toFixed(0)}% weight` : ', labelled with game results only'}).
+      Validation loss ${fmt(f.loss_before, 4)} → <b>${fmt(f.val_loss, 4)}</b> (constant guess ${fmt(f.constant_loss, 4)}${f.floor != null ? `, perfect ${fmt(f.floor, 4)}: <b>${(100 * f.explained).toFixed(0)}%</b> of the gap closed` : ''}).
+      It predicts the winner of <b>${(100 * f.accuracy).toFixed(0)}%</b> of decisive positions. Pattern table: ${f.table_used.toLocaleString()} patterns in use, largest value ${fmt(f.table_max, 1)}.</p>`; }
+  if (a.method === 'oracle') made += `<p>Based on ${linkAll(a.parent)}: ${esc(a.note)}.</p>`;
+  if (a.method === 'league' || a.method === 'anchor') made += `<p><b>${esc(a.note)}</b>${styleText ? ` (${esc(styleText)})` : ''}.</p>`;
+  const chain = a.lineage.length ? `<div class="chain">${a.lineage.slice().reverse().map(x => linkAll(x.id)).join('<span class="arrow">→</span>')}<span class="arrow">→</span><b>${esc(a.id)}</b></div>` : '<span class="muted">none: an original agent</span>';
+  const children = a.children.length ? a.children.map(link).join(', ') : '<span class="muted">none yet</span>';
+  const record = a.record.map(x => `<tr><td>${link(x.opp)}</td><td class="num">${x.n}</td><td class="num">${(100 * x.points / x.n).toFixed(1)}%</td>
+    <td class="num muted">${(100 * x.draws / x.n).toFixed(0)}%</td></tr>`).join('');
+  const recent = a.recent.map(g => { const me = g.p1 === a.id ? 1 : 2, res = g.result === 0.5 ? 'draw' : (g.result === 1) === (me === 1) ? '<b>won</b>' : 'lost';
+    return `<tr><td class="sec">${ago(g.t)}</td><td>${res}</td><td>vs ${link(me === 1 ? g.p2 : g.p1)}</td><td class="sec">as P${me}</td>
+      <td class="num">${g.plies}</td><td class="sec">${esc(g.reason)}</td></tr>`; }).join('');
+  const exportable = ['spsa', 'evolution', 'gradient'].includes(a.method);
+  $('modal').innerHTML = `<div class="head"><span class="title">${esc(a.id)}</span>
+      <span class="sec"><span class="dot" style="background:${colorOf(a.method)}"></span>${esc(a.method)} · ${esc(a.status)} · ${budget(a)} · ${esc(a.pool)} pool</span>
+      <span class="spacer" style="flex:1"></span><button onclick="closeAgent()">Close</button></div>
+    <div class="stats" style="margin-top:12px">
+      <div class="stat"><div class="k">Elo (${esc(a.pool)} pool)</div><div class="v">${r ? fmt(r.elo) : '–'} <span class="muted" style="font-size:13px">${r ? '±' + fmt(1.96 * r.se) : ''}</span></div></div>
+      <div class="stat"><div class="k">Games</div><div class="v">${r ? r.games.toLocaleString() : 0}</div></div>
+      <div class="stat"><div class="k">Won / drew / lost</div><div class="v">${r ? `${r.wins} / ${r.draws} / ${r.losses}` : '–'}</div></div>
+      <div class="stat"><div class="k">Score</div><div class="v">${r ? (100 * r.score).toFixed(1) + '%' : '–'}</div></div></div>
+    <h3>How it was made</h3>${made}
+    <h3>Family</h3><p>Ancestors: ${chain}</p><p>Children: ${children}</p>
+    ${a.history.length > 1 ? '<h3>Elo over time</h3><div class="chart" id="agent-elo"></div>' : ''}
+    <h3>Weights${custom ? ', compared with v1' : ''}</h3>
+    ${custom || a.method !== 'league' ? `<table><tr><th>Feature</th><th class="num">Value</th><th class="num">v1</th><th class="num">Change</th><th>Change, to scale</th></tr>${weightRows}</table>`
+      : '<p class="muted">Uses v1\'s weights.</p>'}
+    ${m.patterns ? `<p class="sec">Plus a learned pattern table: <code>${esc(m.patterns)}</code></p>` : ''}
+    ${styleText ? `<p class="sec">Style: ${esc(styleText)}</p>` : ''}
+    ${exportable ? `<p class="sec">To submit it: <code>env/bin/python training/export.py ${esc(a.id)}</code></p>` : ''}
+    <div class="two"><div><h3>Against each opponent</h3><table><tr><th>Opponent</th><th class="num">Games</th><th class="num">Score</th><th class="num">Draws</th></tr>${record}</table></div>
+      <div><h3>Last games</h3><table>${recent || '<tr><td class="muted">No games yet.</td></tr>'}</table></div></div>`;
+  $('modal-back').classList.add('open');
+  if (a.history.length > 1) {
+    const t0 = a.history[0][0];
+    lineChart($('agent-elo'), [{name: a.id, color: colorOf(a.method), points: a.history.map(h => [(h[0] - t0) / 3600, h[1], `${h[3]} games`])}],
+              {ref: 1000, xLabel: 'hours:', xFmt: v => fmt(v, 1), height: 180});
+  }
+}
+
+// ------------------------------------------------------------------ SPSA
+async function loadSpsa() {
+  const rows = await api('/api/progress?job=spsa&limit=200');
+  if (!rows.length) { $('spsa-stats').innerHTML = ''; $('spsa-weights').innerHTML = '<div class="empty">SPSA has not run yet.</div>'; return; }
+  const last = rows[rows.length - 1].data, first = rows[0].data;
+  const recent = rows.slice(-20), decisive = recent.reduce((s, r) => s + r.data.decisive, 0),
+        batch = recent.reduce((s, r) => s + r.data.batch, 0);
+  $('spsa-stats').innerHTML = `<div class="stat"><div class="k">Pairs played</div><div class="v">${last.k.toLocaleString()}</div></div>
+    <div class="stat"><div class="k">Decisive steps (recent)</div><div class="v">${batch ? (100 * decisive / batch).toFixed(0) : 0}%</div></div>
+    <div class="stat"><div class="k">Updated</div><div class="v" style="font-size:14px">${ago(rows[rows.length - 1].t)}</div></div>`;
+  $('spsa-weights').innerHTML = weightCards(last.theta, first.theta, rows.map(r => [r.data.k, r.data.theta]), colorOf('spsa'));
+}
+
+// ------------------------------------------------------------------ evolution
+async function loadEvolution() {
+  const rows = await api('/api/progress?job=evolve&limit=500');
+  const el = $('evo-chart');
+  if (!rows.length) { el.innerHTML = '<div class="empty">No finished generation yet.</div>'; $('evo-table').innerHTML = ''; legend($('evo-legend'), []); return; }
+  legend($('evo-legend'), [{name: 'survivor', color: colorOf('evolution')}, {name: 'not kept', color: 'var(--neutral)'}]);
+  const W = el.clientWidth || 600, H = 240, m = {l: 48, r: 16, t: 10, b: 28};
+  const pts = rows.flatMap(r => r.data.members.map(x => ({g: r.data.generation, ...x, kept: r.data.survivors.includes(x.id)})));
+  const g0 = Math.min(...pts.map(p => p.g)), g1 = Math.max(...pts.map(p => p.g));
+  let y0 = Math.min(...pts.map(p => p.elo), 1000), y1 = Math.max(...pts.map(p => p.elo), 1000);
+  const pad = (y1 - y0) * 0.08 || 10; y0 -= pad; y1 += pad;
+  const X = g => m.l + (g1 === g0 ? 0.5 : (g - g0) / (g1 - g0)) * (W - m.l - m.r), Y = y => H - m.b - (y - y0) / (y1 - y0) * (H - m.t - m.b);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" height="${H}">`;
+  for (const t of niceTicks(y0, y1)) svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--grid)"/><text x="${m.l - 6}" y="${Y(t) + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${fmt(t)}</text>`;
+  for (let g = g0; g <= g1; g++) if ((g1 - g0) < 12 || g % Math.ceil((g1 - g0) / 10) === 0) svg += `<text x="${X(g)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--muted)">gen ${g}</text>`;
+  svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(1000)}" y2="${Y(1000)}" stroke="var(--neutral)" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+  pts.sort((a, b) => a.kept - b.kept);
+  for (const p of pts) {
+    const c = p.kept ? colorOf('evolution') : 'var(--neutral)';
+    svg += `<circle cx="${X(p.g)}" cy="${Y(p.elo)}" r="5" fill="${p.kept ? c : 'none'}" stroke="${c}" stroke-width="2"><title>${p.id}: ${fmt(p.elo)} ±${fmt(1.96 * p.se)} (score ${(100 * p.score).toFixed(1)}%)${p.kept ? ' · kept' : ''}</title></circle>`;
+    svg += `<circle cx="${X(p.g)}" cy="${Y(p.elo)}" r="10" fill="transparent" style="cursor:pointer" onclick="openAgent('${p.id}')"><title>${p.id}: ${fmt(p.elo)} ±${fmt(1.96 * p.se)} (click for details)</title></circle>`;
+  }
+  el.innerHTML = svg + '</svg>';
+  const last = rows[rows.length - 1].data;
+  const best = last.members[0];
+  $('evo-table').innerHTML = `<p class="sec" style="margin:10px 0 6px">Generation ${last.generation} (${fmt(last.minutes)} min). Best: <b>${link(best.id)}</b>
+    ${fmt(best.elo)} ±${fmt(1.96 * best.se)}. Its numbers, compared with v1:</p>
+    <div class="weights">${weightCards(best.theta, rows[0].data.members.find(x => x.parent === 'v1')?.theta)}</div>`;
+}
+
+// ------------------------------------------------------------------ gradient
+async function loadGradient() {
+  const rows = await api('/api/progress?job=gradient&limit=300');
+  if (!rows.length) { $('grad-stats').innerHTML = ''; $('grad-weights').innerHTML = '';
+    lineChart($('grad-chart'), [], {empty: 'No finished iteration yet.'}); legend($('grad-legend'), []); return; }
+  const last = rows[rows.length - 1].data;
+  $('grad-stats').innerHTML = `<div class="stat"><div class="k">Iteration</div><div class="v">${last.iteration}</div></div>
+    <div class="stat"><div class="k">Positions in the buffer</div><div class="v">${last.positions.toLocaleString()}</div></div>
+    <div class="stat"><div class="k">Right on decisive positions</div><div class="v">${(100 * last.accuracy).toFixed(0)}%</div></div>
+    <div class="stat"><div class="k">Gap closed</div><div class="v">${last.explained != null ? (100 * last.explained).toFixed(0) + '%' : '–'}</div></div>
+    <div class="stat"><div class="k">With a search label</div><div class="v">${last.searched != null ? (100 * last.searched).toFixed(0) + '%' : '0%'}</div></div>
+    <div class="stat"><div class="k">Patterns in use</div><div class="v">${last.table_used.toLocaleString()}</div></div>
+    <div class="stat"><div class="k">Latest model</div><div class="v" style="font-size:15px">${link('grad-' + String(last.iteration).padStart(4, '0'))}</div></div>`;
+  const series = [{name: 'validation loss', color: colorOf('gradient'), points: rows.map(r => [r.data.iteration, r.data.val_loss])},
+                  {name: 'constant guess', color: 'var(--neutral)', dash: true, points: rows.map(r => [r.data.iteration, r.data.constant_loss])}];
+  if (rows.some(r => r.data.floor != null))
+    series.push({name: 'perfect (target entropy)', color: 'var(--text-secondary)', dash: true,
+                 points: rows.filter(r => r.data.floor != null).map(r => [r.data.iteration, r.data.floor])});
+  legend($('grad-legend'), series);
+  lineChart($('grad-chart'), series, {xLabel: 'iteration', yFmt: v => fmt(v, 4), height: 200});
+  $('grad-weights').innerHTML = weightCards(last.weights, rows[0].data.weights, rows.map(r => [r.data.iteration, r.data.weights]), colorOf('gradient'));
+}
+
+// ------------------------------------------------------------------ real time
+async function loadRealtime() {
+  const rows = await api('/api/progress?job=realtime&limit=50');
+  if (!rows.length) { $('rt').innerHTML = '<div class="empty">No real-time round yet. They start once agents have 100 games (or press Start with "once").</div>'; return; }
+  const last = rows[rows.length - 1];
+  const list = Object.entries(last.data.summary).sort((a, b) => b[1].points / b[1].games - a[1].points / a[1].games);
+  $('rt').innerHTML = `<p class="sec" style="margin:0 0 8px">Last round ${ago(last.t)} (${fmt(last.data.minutes)} min, ${rows.length} rounds so far).</p>
+    <table><tr><th>Agent</th><th class="num">Score</th><th class="num">Games</th><th class="num">Slowest move</th><th class="num">Strikes</th></tr>` +
+    list.map(([id, s]) => { const slow = s.slowest > 1.9 && !/@\d+(\.\d+)?s$/.test(id.replace('@2s', '')) && id.endsWith('@2s');
+      return `<tr><td>${link(id)}</td><td class="num">${(100 * s.points / s.games).toFixed(0)}%</td><td class="num">${s.games}</td>
+      <td class="num ${slow ? 'flag-warn' : ''}">${s.slowest.toFixed(2)} s</td><td class="num ${s.strikes ? 'flag-warn' : ''}">${s.strikes}</td></tr>`; }).join('') + '</table>';
+}
+
+// ------------------------------------------------------------------ logs and games
+async function loadLogs() {
+  const job = $('log-job').value;
+  const rows = await api('/api/logs?limit=300' + (job ? '&job=' + job : ''));
+  const time = t => new Date(t * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit'});
+  $('logs').innerHTML = rows.length ? rows.map(r => `<div><span class="t">${time(r.t)}</span> <span class="j">[${esc(r.job)}]</span> ${r.level !== 'info'
+    ? `<span class="lvl ${r.level}">${r.level}</span> ` : ''}${esc(r.msg)}</div>`).join('') : '<div class="muted">No log lines yet.</div>';
+}
+const SIZE = ['S', 'M', 'L'];
+const GF = ['player', 'vs', 'result', 'pool', 'job', 'reason', 'limit'];
+function gamesSoon() { clearTimeout(window.gfT); window.gfT = setTimeout(loadGames, 300); }
+function clearGameFilters() { GF.forEach(k => $('gf-' + k).value = k === 'limit' ? '60' : ''); loadGames(); }
+// The same filters as /api/games, applied again here (harmless) so they also work with an older server.
+function gameMatches(g, f) {
+  const has = (id, s) => !s || id.toLowerCase().includes(s.toLowerCase());
+  if (f.pool && g.pool !== f.pool || f.job && g.job !== f.job || f.reason && g.reason !== f.reason) return false;
+  if (f.player && f.vs ? !(has(g.p1, f.player) && has(g.p2, f.vs) || has(g.p2, f.player) && has(g.p1, f.vs))
+      : !(has(g.p1, f.player || f.vs) || has(g.p2, f.player || f.vs))) return false;
+  const r = g.result;
+  if (f.result === 'draw') return r === 0.5;
+  if (f.result === 'decisive') return r !== 0.5;
+  if (f.result === 'p1') return r === 1;
+  if (f.result === 'p2') return r === 0;
+  if ((f.result === 'win' || f.result === 'loss') && f.player) {
+    const want = f.result === 'win' ? 1 : 0;
+    return has(g.p1, f.player) && r === want || has(g.p2, f.player) && r === 1 - want;
+  }
+  return true;
+}
+async function loadGames() {
+  const f = Object.fromEntries(GF.map(k => [k, $('gf-' + k).value.trim()]));
+  const query = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
+  const rows = (await api('/api/games?' + query)).filter(g => gameMatches(g, f));
+  if (!$('gf-agents').children.length) {                 // suggestions for the player boxes: every agent id
+    const all = (await Promise.all(['fast', 'real'].map(p => api(`/api/leaderboard?pool=${p}&all=1`)))).flat();
+    $('gf-agents').innerHTML = [...new Set(all.map(a => a.id))].sort().map(n => `<option value="${esc(n)}">`).join('');
+  }
+  let summary = `${rows.length} game${rows.length === 1 ? '' : 's'}`;
+  if (f.player && rows.length) {
+    let w = 0, d = 0, l = 0;
+    for (const g of rows) {
+      const me = g.p1.toLowerCase().includes(f.player.toLowerCase()) ? 1 : 2;
+      if (g.result === 0.5) d++; else if ((g.result === 1) === (me === 1)) w++; else l++;
+    }
+    summary += ` · ${esc(f.player)}: ${w} W / ${d} D / ${l} L (score ${(100 * (w + d / 2) / rows.length).toFixed(0)}%)`;
+  }
+  $('gf-summary').innerHTML = summary;
+  $('games').innerHTML = `<tr><th>When</th><th>Pool</th><th>Player 1</th><th>Player 2</th><th>Result</th><th class="num">Plies</th><th>How</th><th>Setup</th><th>Job</th></tr>` +
+    rows.map(g => `<tr><td class="sec">${ago(g.t)}</td><td class="sec">${g.pool}</td><td>${link(g.p1)}</td><td>${link(g.p2)}</td>
+      <td>${g.result === 1 ? '<b>P1 won</b>' : g.result === 0 ? '<b>P2 won</b>' : 'draw'}</td><td class="num">${g.plies}</td>
+      <td class="sec">${esc(g.reason)}</td><td class="sec">block (${Math.floor(g.cell / 4)},${g.cell % 4}), no ${SIZE[g.removed]}</td><td class="sec">${esc(g.job)}</td></tr>`).join('');
+}
+
+// ------------------------------------------------------------------ refresh loop
+async function fast() { try { await loadState(); await loadLogs(); await loadGames(); } catch (e) { $('meta').textContent = 'dashboard server not reachable'; } }
+async function slow() { try { await Promise.all([loadLeaderboard(), loadEloHistory(), loadSpsa(), loadEvolution(), loadGradient(), loadRealtime()]); } catch (e) { console.error(e); } }
+fast(); slow();
+setInterval(fast, 8000); setInterval(slow, 30000);
+window.addEventListener('resize', () => { clearTimeout(window.rz); window.rz = setTimeout(slow, 300); });
+</script>
+</body>
+</html>
