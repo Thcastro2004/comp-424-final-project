@@ -45,3 +45,7 @@
 !/agents/grad_agent.py
 !/agents/nn_grad_agent.py
 !/Makefile
+
+# Local Python bytecode
+__pycache__/
+*.py[cod]
